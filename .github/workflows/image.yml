@@ -26,9 +26,11 @@ jobs:
           docker run -d --name app -p 8000:8000 doclens-lite
           for i in $(seq 1 120); do curl -sf localhost:8000/ > /dev/null && break; sleep 5; done
           curl -sf -X POST localhost:8000/api/sample
-          curl -sf -X POST localhost:8000/api/ask -H 'Content-Type: application/json' \
-            -d '{"question": "Can I keep a cat?"}' | tee answer.json
+          ask() { curl -sf -X POST localhost:8000/api/ask -H 'Content-Type: application/json' -d "{\"question\": \"$1\"}"; echo; }
+          ask "Can I keep a cat?" | tee answer.json
           grep -q 'p\. ' answer.json
+          ask "How quickly must the landlord fix the heating?"
+          ask "Is there a gym?"
       - if: failure()
         run: docker logs app | tail -n 50
       - name: Push

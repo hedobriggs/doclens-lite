@@ -47,6 +47,25 @@ uvicorn app:app --port 8000
 
 </details>
 
+## Run it on a GPU in the cloud (RunPod)
+
+RunPod runs one container per pod, so this repo also publishes a single image with Ollama and the app inside: `ghcr.io/hedobriggs/doclens-lite:latest` (built from [`runpod/Dockerfile`](runpod/Dockerfile)). On a GPU, answers come back much faster than on a laptop CPU.
+
+1. Sign in at [runpod.io](https://www.runpod.io) and add a little credit (a few dollars is plenty).
+2. Go to **Pods** and click **Deploy**.
+3. Pick a cheap GPU with 16 GB of memory or more. An **RTX A5000** (24 GB) was about $0.27 an hour when this was written; see [current prices](https://www.runpod.io/pricing).
+4. Click **Edit Template** (or **Change Template**, then start a blank one) and set:
+   - **Container Image**: `ghcr.io/hedobriggs/doclens-lite:latest`
+   - **Expose HTTP Ports**: `8000`
+   - **Container Disk**: `20` GB
+   - **Volume Disk**: `10` GB, mounted at `/workspace` (keeps the models, so a restart is quick)
+5. Click **Deploy On-Demand**.
+6. Open the pod's **Logs**. The first start downloads the models (a minute or two). Wait for `DocLens Lite is ready on port 8000`.
+7. Click **Connect**, then **HTTP Service [Port 8000]**. Your app opens at a link like `https://<pod-id>-8000.proxy.runpod.net`.
+8. **When you are done, stop paying**: click **Stop** to pause the pod (you then pay only for the volume, a few cents a month), or **Terminate** to delete it and stop all charges.
+
+Anyone with the proxy link can use the app while the pod runs, so only upload documents you are happy to share, and stop the pod when you finish.
+
 ## How it works
 
 ```mermaid
@@ -78,6 +97,7 @@ tests/                      tests that run without Ollama
 scripts/make_sample_pdf.py  rebuilds the sample PDF
 scripts/screenshot.py       takes the screenshot above
 docker-compose.yml          Ollama + model download + the app
+runpod/                     one image with Ollama + the app, for RunPod
 ```
 
 ## Settings
