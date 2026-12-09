@@ -40,6 +40,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
+          "decimals": 0,
           "color": {
             "mode": "fixed",
             "fixedColor": "#c8a96b"
@@ -83,6 +84,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
+          "decimals": 0,
           "color": {
             "mode": "fixed",
             "fixedColor": "#c8a96b"
@@ -116,7 +118,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(increase(doclens_questions_total{result=~\"answered|not_found\"}[$__range]))",
+          "expr": "round(sum(increase(doclens_questions_total{result=~\"answered|not_found\"}[$__range])))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -126,6 +128,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
+          "decimals": 0,
           "color": {
             "mode": "fixed",
             "fixedColor": "#c8a96b"
@@ -169,6 +172,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "s",
+          "decimals": 1,
           "color": {
             "mode": "fixed",
             "fixedColor": "#c8a96b"
@@ -202,7 +206,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(increase(doclens_questions_total{result=\"error\"}[$__range])) + sum(increase(doclens_uploads_total{result=\"failed\"}[$__range]))",
+          "expr": "round(sum(increase(doclens_questions_total{result=\"error\"}[$__range])) + sum(increase(doclens_uploads_total{result=\"failed\"}[$__range])))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -212,6 +216,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
+          "decimals": 0,
           "color": {
             "mode": "fixed",
             "fixedColor": "#d0664f"
@@ -255,6 +260,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "none",
+          "decimals": 0,
           "color": {
             "mode": "fixed",
             "fixedColor": "#7fa37a"
@@ -894,7 +900,8 @@
             }
           },
           "max": 100,
-          "min": 0
+          "min": 0,
+          "noValue": "No GPU on this machine"
         },
         "overrides": [
           {

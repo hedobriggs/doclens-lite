@@ -16,7 +16,7 @@ RANGE = os.getenv("RANGE", "now-30m")
 
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=CHROMIUM) if CHROMIUM else p.chromium.launch()
-    page = browser.new_page(viewport={"width": 1600, "height": 1100}, device_scale_factor=1)
+    page = browser.new_page(viewport={"width": 1600, "height": 1180}, device_scale_factor=1)
     page.goto(f"{GRAFANA}/login")
     page.fill("input[name=user]", "admin")
     page.fill("input[name=password]", os.environ["GRAFANA_PASSWORD"])
