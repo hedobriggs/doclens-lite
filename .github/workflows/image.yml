@@ -1,17 +1,22 @@
-# Builds the single RunPod image and publishes it to GitHub's container registry:
+# Builds the single RunPod image (Ollama + app + Prometheus + Grafana), checks it
+# end to end, and publishes it to GitHub's container registry:
 #   ghcr.io/hedobriggs/doclens-lite:latest
+# Run it by hand to also refresh docs/grafana.png.
 name: Publish image
 on:
   push:
     branches: [main]
-    paths: ["app.py", "static/**", "samples/**", "requirements.txt", "runpod/**"]
+    paths: ["*.py", "static/**", "samples/**", "requirements.txt", "runpod/**", "monitoring/**", "scripts/check_image.sh"]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
   packages: write
 jobs:
   image:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      GRAFANA_PASSWORD: ci-only-password
     steps:
       - uses: actions/checkout@v4
       - uses: docker/login-action@v3
@@ -21,19 +26,26 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Build
         run: docker build -f runpod/Dockerfile -t doclens-lite --label org.opencontainers.image.source=https://github.com/${{ github.repository }} .
-      - name: Check the image answers a question
-        run: |
-          docker run -d --name app -p 8000:8000 doclens-lite
-          for i in $(seq 1 120); do curl -sf localhost:8000/ > /dev/null && break; sleep 5; done
-          curl -sf -X POST localhost:8000/api/sample
-          ask() { curl -sf -X POST localhost:8000/api/ask -H 'Content-Type: application/json' -d "{\"question\": \"$1\"}"; echo; }
-          ask "Can I keep a cat?" | tee answer.json
-          grep -q 'p\. ' answer.json
-          ask "How quickly must the landlord fix the heating?"
-          ask "Is there a gym?"
+      - name: Start it
+        run: docker run -d --name app -p 8000:8000 -p 3000:3000 -e GRAFANA_PASSWORD doclens-lite
+      - name: Check sign-up, answers, metrics and Grafana
+        run: sh scripts/check_image.sh
       - if: failure()
-        run: docker logs app | tail -n 50
+        run: |
+          docker logs app | tail -n 80
+          docker exec app sh -c 'tail -n 40 /data/grafana.log /data/prometheus.log' || true
       - name: Push
         run: |
           docker tag doclens-lite ghcr.io/${{ github.repository }}:latest
           docker push ghcr.io/${{ github.repository }}:latest
+      - name: Screenshot the dashboard
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          pip install playwright
+          playwright install --with-deps chromium
+          python scripts/screenshot_grafana.py
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/grafana.png
+          git commit -m "Update Grafana screenshot" || echo "No changes"
+          git push

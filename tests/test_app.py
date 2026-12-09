@@ -6,6 +6,7 @@ import zlib
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from prometheus_client import REGISTRY
 
 import app
 
@@ -20,10 +21,49 @@ def fake_embed(texts):
 
 
 @pytest.fixture
-def client(monkeypatch):
+def anonymous(monkeypatch, tmp_path):
     monkeypatch.setattr(app, "embed", fake_embed)
-    app.doc.__init__()
-    return TestClient(app.app)
+    monkeypatch.setattr(app.auth, "DB_PATH", str(tmp_path / "test.db"))
+    monkeypatch.setattr(app.metrics, "METRICS_PORT", 0)
+    app.documents.clear()
+    with TestClient(app.app) as client:
+        yield client
+
+
+@pytest.fixture
+def client(anonymous):
+    response = anonymous.post("/api/signup", json={"email": "sam@example.com", "password": "correct horse"})
+    assert response.status_code == 200
+    return anonymous
+
+
+def test_must_sign_in_first(anonymous):
+    assert anonymous.post("/api/sample").status_code == 401
+    assert anonymous.post("/api/ask", json={"question": "Rent?"}).status_code == 401
+
+
+def test_sign_up_log_out_and_log_in(client):
+    assert client.get("/api/me").json()["email"] == "sam@example.com"
+    client.post("/api/logout")
+    assert client.get("/api/me").status_code == 401
+    bad = client.post("/api/login", json={"email": "sam@example.com", "password": "wrong password"})
+    assert bad.status_code == 401
+    good = client.post("/api/login", json={"email": "SAM@example.com", "password": "correct horse"})
+    assert good.status_code == 200
+    assert client.get("/api/me").status_code == 200
+
+
+def test_duplicate_email_and_short_password_are_refused(client):
+    again = client.post("/api/signup", json={"email": "sam@example.com", "password": "another one"})
+    assert again.status_code == 400
+    short = client.post("/api/signup", json={"email": "new@example.com", "password": "short"})
+    assert short.status_code == 400
+
+
+def test_passwords_are_not_stored_in_plain_text(client):
+    with app.auth.db() as conn:
+        stored = conn.execute("SELECT password_hash FROM users").fetchone()[0]
+    assert "correct horse" not in stored
 
 
 def test_ask_before_upload_is_refused(client):
@@ -33,6 +73,25 @@ def test_ask_before_upload_is_refused(client):
 def test_upload_rejects_non_pdf(client):
     response = client.post("/api/upload", files={"file": ("notes.txt", b"hello", "text/plain")})
     assert response.status_code == 400
+
+
+def test_question_limit(client, monkeypatch):
+    monkeypatch.setattr(app.auth, "QUESTIONS_PER_USER", 2)
+    monkeypatch.setattr(app, "generate_answer", lambda q, p: "Two months [p. 3].")
+    client.post("/api/sample")
+    assert client.post("/api/ask", json={"question": "Notice?"}).json()["questions_left"] == 1
+    assert client.post("/api/ask", json={"question": "Notice?"}).status_code == 200
+    assert client.post("/api/ask", json={"question": "Notice?"}).status_code == 429
+
+
+def test_metrics_count_questions(client, monkeypatch):
+    monkeypatch.setattr(app, "generate_answer", lambda q, p: app.NOT_FOUND)
+    before = REGISTRY.get_sample_value("doclens_questions_total", {"result": "not_found"}) or 0
+    client.post("/api/sample")
+    client.post("/api/ask", json={"question": "Is there a gym?"})
+    after = REGISTRY.get_sample_value("doclens_questions_total", {"result": "not_found"})
+    assert after == before + 1
+    assert REGISTRY.get_sample_value("doclens_users") == 1
 
 
 def test_sample_answer_cites_its_page(client, monkeypatch):

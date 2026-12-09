@@ -69,6 +69,13 @@
   .source b { display: block; font-size: 13px; color: #6d5321; margin-bottom: 2px; }
   .error { color: #9b2c1f; }
   .hidden { display: none; }
+  .userbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: -16px 0 22px; font-size: 15px; color: var(--ink-soft); }
+  .linklike { background: none; border: none; color: var(--ink); padding: 0; font-weight: 600; font-size: 15px; text-decoration: underline; text-underline-offset: 3px; }
+  form.auth { display: grid; gap: 12px; max-width: 420px; }
+  form.auth input {
+    font: inherit; padding: 11px 13px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink);
+  }
+  form.auth input:focus { outline: 2px solid var(--brass); border-color: var(--brass); }
   footer { margin-top: 28px; font-size: 14px; color: var(--ink-soft); }
 </style>
 </head>
@@ -77,6 +84,25 @@
   <h1>DocLens <span>Lite</span></h1>
   <p class="lead">Upload a PDF, ask a question, get an answer with the page it came from.</p>
 
+  <section class="card hidden" id="auth-card">
+    <div class="step">Sign in to try it</div>
+    <form class="auth" id="auth">
+      <input id="email" type="email" placeholder="Email" autocomplete="email" required>
+      <input id="password" type="password" placeholder="Password (8+ characters)" autocomplete="current-password" minlength="8" required>
+      <div class="row">
+        <button id="login-btn" type="submit">Sign in</button>
+        <button class="secondary" id="signup-btn" type="button">Create account</button>
+      </div>
+      <p class="muted" id="auth-status">Each account gets a limited number of questions on this demo.</p>
+    </form>
+  </section>
+
+  <div class="userbar hidden" id="userbar">
+    <span id="who"></span>
+    <button class="linklike" id="logout" type="button">Sign out</button>
+  </div>
+
+  <div class="hidden" id="workspace">
   <section class="card">
     <div class="step">1 · Your document</div>
     <div class="row" id="pick">
@@ -100,8 +126,9 @@
     <p class="answer" id="answer"></p>
     <div id="sources"></div>
   </section>
+  </div>
 
-  <footer>Runs on your own machine with Ollama. Nothing leaves your computer.</footer>
+  <footer>Runs on a local model with Ollama. No outside AI service sees your documents.</footer>
 </main>
 
 <script>
@@ -119,6 +146,47 @@ async function call(url, options) {
   if (!res.ok) throw new Error(data.detail || "Something went wrong.");
   return data;
 }
+
+let questionsLeft = 0;
+
+function showUser(me) {
+  questionsLeft = me.questions_left;
+  $("who").textContent = `Signed in as ${me.email} · ${questionsLeft} questions left`;
+  $("auth-card").classList.add("hidden");
+  $("userbar").classList.remove("hidden");
+  $("workspace").classList.remove("hidden");
+  if (me.document) {
+    setStatus(`<span class="doc-name">${escapeHtml(me.document)}</span> · ready`);
+    $("q").disabled = $("ask-btn").disabled = false;
+  }
+}
+
+function showSignIn() {
+  $("auth-card").classList.remove("hidden");
+  $("userbar").classList.add("hidden");
+  $("workspace").classList.add("hidden");
+}
+
+async function refreshUser() {
+  try { showUser(await call("/api/me")); } catch { showSignIn(); }
+}
+
+async function authenticate(url) {
+  const body = JSON.stringify({ email: $("email").value, password: $("password").value });
+  try {
+    await call(url, { method: "POST", headers: { "Content-Type": "application/json" }, body });
+    $("password").value = "";
+    await refreshUser();
+  } catch (e) {
+    $("auth-status").innerHTML = `<span class="error">${escapeHtml(e.message)}</span>`;
+  }
+}
+
+$("auth").addEventListener("submit", (event) => { event.preventDefault(); authenticate("/api/login"); });
+$("signup-btn").addEventListener("click", () => {
+  if ($("auth").reportValidity()) authenticate("/api/signup");
+});
+$("logout").addEventListener("click", async () => { await call("/api/logout", { method: "POST" }); location.reload(); });
 
 async function loadDocument(request) {
   $("sample").disabled = true;
@@ -160,6 +228,8 @@ $("ask").addEventListener("submit", async (event) => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ question }),
     });
+    questionsLeft = data.questions_left;
+    $("who").textContent = $("who").textContent.replace(/\d+ questions left/, `${questionsLeft} questions left`);
     $("answer").innerHTML = escapeHtml(data.answer).replace(/\[p\.\s*(\d+)\]/g, '<span class="cite">p. $1</span>');
     if (data.sources.length) {
       $("sources").innerHTML = '<div class="sources-title">From the document</div>' + data.sources
@@ -172,6 +242,7 @@ $("ask").addEventListener("submit", async (event) => {
     $("ask-btn").disabled = false;
   }
 });
+refreshUser();
 </script>
 </body>
 </html>

@@ -6,18 +6,25 @@ The whole pipeline lives in this file:
   3. embed   - turn each passage into a vector with a local Ollama model
   4. search  - find the passages closest to the question
   5. answer  - ask a local LLM to answer from those passages only, citing pages
+
+Accounts live in auth.py and Prometheus metrics in metrics.py.
 """
 
 import io
 import os
 import re
+import time
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
 import httpx
 import numpy as np
-from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
+
+import auth
+import metrics
 from pypdf import PdfReader
 
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
@@ -26,6 +33,7 @@ EMBED_MODEL = os.getenv("EMBED_MODEL", "nomic-embed-text")
 CHUNK_SIZE = 700  # characters per passage
 CHUNK_OVERLAP = 150  # characters shared by neighbouring passages
 TOP_K = 4  # passages given to the LLM
+MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "10"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 SAMPLE_PDF = os.path.join(HERE, "samples", "tenancy-agreement.pdf")
 
@@ -51,16 +59,23 @@ class Chunk:
 
 
 class Document:
-    """The one PDF currently loaded, kept in memory."""
+    """The PDF a user has loaded, kept in memory."""
 
-    def __init__(self) -> None:
-        self.name: str | None = None
-        self.chunks: list[Chunk] = []
-        self.vectors: np.ndarray | None = None
+    def __init__(self, name: str, chunks: list[Chunk], vectors: np.ndarray) -> None:
+        self.name, self.chunks, self.vectors = name, chunks, vectors
 
 
-doc = Document()
-app = FastAPI(title="DocLens Lite")
+documents: dict[int, Document] = {}  # user id -> their current PDF
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    auth.init_db()
+    metrics.start()
+    yield
+
+
+app = FastAPI(title="DocLens Lite", lifespan=lifespan)
 
 
 # 1. read ---------------------------------------------------------------------
@@ -96,7 +111,7 @@ def embed(texts: list[str]) -> np.ndarray:
 
 
 # 4. search -------------------------------------------------------------------
-def search(question: str, k: int = TOP_K) -> list[Chunk]:
+def search(doc: Document, question: str, k: int = TOP_K) -> list[Chunk]:
     scores = doc.vectors @ embed([question])[0]  # cosine similarity
     best = np.argsort(scores)[::-1][:k]
     return [doc.chunks[i] for i in sorted(best)]  # keep reading order
@@ -140,46 +155,131 @@ class Question(BaseModel):
     question: str
 
 
+class Credentials(BaseModel):
+    email: str
+    password: str
+
+
 @app.get("/")
 def home():
     return FileResponse(os.path.join(HERE, "static", "index.html"))
 
 
-def load_pdf(name: str, pdf_bytes: bytes) -> dict:
+def start_session(response: Response, request: Request, user_id: int) -> None:
+    response.set_cookie(
+        auth.SESSION_COOKIE, auth.create_session(user_id),
+        max_age=auth.SESSION_DAYS * 86400, httponly=True, samesite="lax",
+        secure=request.headers.get("x-forwarded-proto", request.url.scheme) == "https",
+    )
+
+
+@app.post("/api/signup")
+def signup(body: Credentials, request: Request, response: Response):
+    if not auth.ALLOW_SIGNUPS:
+        raise HTTPException(403, "Sign-ups are closed.")
+    user_id = auth.create_user(body.email, body.password)
+    metrics.SIGNUPS.inc()
+    metrics.seen(user_id)
+    start_session(response, request, user_id)
+    return {"ok": True}
+
+
+@app.post("/api/login")
+def login(body: Credentials, request: Request, response: Response):
+    try:
+        user_id = auth.check_login(body.email, body.password)
+    except HTTPException:
+        metrics.LOGINS.labels("failed").inc()
+        raise
+    metrics.LOGINS.labels("ok").inc()
+    metrics.seen(user_id)
+    start_session(response, request, user_id)
+    return {"ok": True}
+
+
+@app.post("/api/logout")
+def logout(request: Request, response: Response):
+    auth.end_session(request.cookies.get(auth.SESSION_COOKIE, ""))
+    response.delete_cookie(auth.SESSION_COOKIE)
+    return {"ok": True}
+
+
+def questions_left(user) -> int:
+    return max(auth.QUESTIONS_PER_USER - user["questions_asked"], 0)
+
+
+@app.get("/api/me")
+def me(user=Depends(auth.current_user)):
+    doc = documents.get(user["id"])
+    return {
+        "email": user["email"],
+        "questions_left": questions_left(user),
+        "document": doc.name if doc else None,
+    }
+
+
+def load_pdf(user_id: int, name: str, pdf_bytes: bytes) -> dict:
     try:
         pages = read_pages(pdf_bytes)
     except Exception:
+        metrics.UPLOADS.labels("failed").inc()
         raise HTTPException(400, "That file could not be read as a PDF.")
     chunks = split_into_chunks(pages)
     if not chunks:
+        metrics.UPLOADS.labels("failed").inc()
         raise HTTPException(400, "No text found. Scanned PDFs need OCR first.")
-    doc.name, doc.chunks, doc.vectors = name, chunks, embed([c.text for c in chunks])
+    try:
+        vectors = embed([c.text for c in chunks])
+    except httpx.HTTPError:
+        metrics.UPLOADS.labels("failed").inc()
+        raise HTTPException(502, "The model is not reachable. Is Ollama running?")
+    documents[user_id] = Document(name, chunks, vectors)
+    metrics.UPLOADS.labels("ok").inc()
+    metrics.seen(user_id)
     return {"name": name, "pages": len(pages), "passages": len(chunks)}
 
 
 @app.post("/api/upload")
-async def upload(file: UploadFile):
+async def upload(file: UploadFile, user=Depends(auth.current_user)):
     if not (file.filename or "").lower().endswith(".pdf"):
         raise HTTPException(400, "Please upload a PDF file.")
-    return load_pdf(file.filename, await file.read())
+    data = await file.read(MAX_UPLOAD_MB * 1024 * 1024 + 1)
+    if len(data) > MAX_UPLOAD_MB * 1024 * 1024:
+        raise HTTPException(413, f"PDFs up to {MAX_UPLOAD_MB} MB, please.")
+    return load_pdf(user["id"], file.filename, data)
 
 
 @app.post("/api/sample")
-def load_sample():
+def load_sample(user=Depends(auth.current_user)):
     with open(SAMPLE_PDF, "rb") as f:
-        return load_pdf("tenancy-agreement.pdf", f.read())
+        return load_pdf(user["id"], "tenancy-agreement.pdf", f.read())
 
 
 @app.post("/api/ask")
-def ask(body: Question):
-    if doc.vectors is None:
+def ask(body: Question, user=Depends(auth.current_user)):
+    doc = documents.get(user["id"])
+    if doc is None:
         raise HTTPException(400, "Upload a PDF first.")
     question = body.question.strip()
     if not question:
         raise HTTPException(400, "Type a question.")
-    passages = search(question)
-    answer = generate_answer(question, passages)
+    if questions_left(user) == 0:
+        metrics.QUESTIONS.labels("limit").inc()
+        raise HTTPException(429, f"You have used all {auth.QUESTIONS_PER_USER} questions on this demo.")
+    metrics.seen(user["id"])
+
+    started = time.perf_counter()
+    try:
+        passages = search(doc, question)
+        answer = generate_answer(question, passages)
+    except httpx.HTTPError:
+        metrics.QUESTIONS.labels("error").inc()
+        raise HTTPException(502, "The model is not reachable. Is Ollama running?")
+    metrics.ANSWER_SECONDS.observe(time.perf_counter() - started)
+    auth.count_question(user["id"])
+
     found = NOT_FOUND.lower() not in answer.lower()
+    metrics.QUESTIONS.labels("answered" if found else "not_found").inc()
     pages = cited_pages(answer) if found else []
     sources = {}
     for c in passages:
@@ -188,4 +288,9 @@ def ask(body: Question):
             if len(words(quote) & words(answer)) > len(words(sources.get(c.page, "")) & words(answer)):
                 sources[c.page] = quote
     sources = [{"page": page, "text": text} for page, text in sorted(sources.items())]
-    return {"answer": answer, "pages": pages, "sources": sources}
+    return {
+        "answer": answer,
+        "pages": pages,
+        "sources": sources,
+        "questions_left": questions_left(user) - 1,
+    }

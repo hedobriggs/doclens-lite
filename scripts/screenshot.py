@@ -32,6 +32,13 @@ def main() -> None:
             frames.append((image, ms))
 
         page.goto(URL)
+        page.fill("#email", os.getenv("DEMO_EMAIL", "demo@doclens.dev"))
+        page.fill("#password", "demo-password")
+        frame(1200)
+        page.click("#signup-btn")
+        page.wait_for_selector("#workspace:not(.hidden)")
+        if page.is_visible("#auth-card"):
+            sys.exit("Sign-up failed")
         frame(1200)
         page.click("#sample")
         page.wait_for_selector("#q:not([disabled])", timeout=600_000)

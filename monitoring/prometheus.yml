@@ -1,0 +1,7 @@
+# Used by docker compose: the app runs in its own container called "app".
+global:
+  scrape_interval: 15s
+scrape_configs:
+  - job_name: doclens
+    static_configs:
+      - targets: ["app:9100"]

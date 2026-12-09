@@ -1,5 +1,6 @@
 # One command: docker compose up
-# Then open http://localhost:8000 (the first start downloads about 2.3 GB of models).
+# App:     http://localhost:8000  (the first start downloads about 2.3 GB of models)
+# Grafana: http://localhost:3000  (user admin, password from GRAFANA_PASSWORD, default "doclens")
 services:
   ollama:
     image: ollama/ollama:latest
@@ -26,9 +27,43 @@ services:
       - "8000:8000"
     environment:
       OLLAMA_URL: http://ollama:11434
+      DB_PATH: /data/doclens.db
+      QUESTIONS_PER_USER: ${QUESTIONS_PER_USER:-25}
+    volumes:
+      - appdata:/data
     depends_on:
       models:
         condition: service_completed_successfully
 
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus:/prometheus
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-doclens}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/doclens.json
+      PROMETHEUS_URL: http://prometheus:9090
+      DASHBOARDS_DIR: /var/lib/grafana/dashboards
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana:/var/lib/grafana
+    depends_on:
+      - prometheus
+
 volumes:
   ollama:
+  appdata:
+  prometheus:
+  grafana:
