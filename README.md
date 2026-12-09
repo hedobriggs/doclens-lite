@@ -2,14 +2,14 @@
 
 **Ask a PDF a question. Get a short answer and the page it came from.**
 
-A small, readable example of retrieval-augmented generation (RAG) that runs entirely on your own computer with [Ollama](https://ollama.com). No API keys, no cloud, no cost per question.
+A small, readable example of retrieval-augmented generation (RAG) that runs on your own machine or a cheap cloud GPU with [Ollama](https://ollama.com). No API keys and no cost per question. It comes with sign-in, a per-user question limit, and live monitoring with Prometheus and Grafana, so you can run it as a public demo and watch how it's used.
 
 ![DocLens Lite answering "How much notice do I need to give to end the tenancy early?" from a sample tenancy agreement, citing page 3](docs/screenshot.png)
 
 <details>
 <summary>See it in motion</summary>
 
-![Loading the sample tenancy agreement, typing a question and getting a cited answer](docs/demo.gif)
+![Signing up, loading the sample tenancy agreement, typing a question and getting a cited answer](docs/demo.gif)
 
 </details>
 
@@ -23,7 +23,10 @@ cd doclens-lite
 docker compose up
 ```
 
-Open **http://localhost:8000**, click **Try a sample tenancy agreement**, and ask something like:
+- **The app**: open **http://localhost:8000**, create an account, click **Try a sample tenancy agreement**, and ask something.
+- **The dashboard**: open **http://localhost:3000** and sign in as `admin` with password `doclens` (set your own with `GRAFANA_PASSWORD=... docker compose up`).
+
+Questions to try:
 
 - *How much notice do I need to give to end the tenancy early?*
 - *Can I keep a cat?*
@@ -45,26 +48,31 @@ pip install -r requirements.txt
 uvicorn app:app --port 8000
 ```
 
+Metrics are served on http://localhost:9100/metrics. Point your own Prometheus at it if you want the dashboard.
+
 </details>
 
 ## Run it on a GPU in the cloud (RunPod)
 
-RunPod runs one container per pod, so this repo also publishes a single image with Ollama and the app inside: `ghcr.io/hedobriggs/doclens-lite:latest` (built from [`runpod/Dockerfile`](runpod/Dockerfile)). On a GPU, answers come back much faster than on a laptop CPU.
+RunPod runs one container per pod, so this repo also publishes a single image with everything inside (Ollama, the app, Prometheus and Grafana): `ghcr.io/hedobriggs/doclens-lite:latest`, built from [`runpod/Dockerfile`](runpod/Dockerfile). On a GPU, answers come back much faster than on a laptop CPU.
 
-1. Sign in at [runpod.io](https://www.runpod.io) and add a little credit (a few dollars is plenty).
+1. Sign in at [runpod.io](https://www.runpod.io) and add some credit.
 2. Go to **Pods** and click **Deploy**.
-3. Pick a cheap GPU with 16 GB of memory or more. An **RTX A5000** (24 GB) was about $0.27 an hour when this was written; see [current prices](https://www.runpod.io/pricing).
+3. Pick a GPU with 16 GB of memory or more. An **RTX A5000** (24 GB) was about $0.27 an hour when this was written, so a 72-hour run is roughly $20. See [current prices](https://www.runpod.io/pricing).
 4. Click **Edit Template** (or **Change Template**, then start a blank one) and set:
    - **Container Image**: `ghcr.io/hedobriggs/doclens-lite:latest`
-   - **Expose HTTP Ports**: `8000`
+   - **Expose HTTP Ports**: `8000,3000`
    - **Container Disk**: `20` GB
-   - **Volume Disk**: `10` GB, mounted at `/workspace` (keeps the models, so a restart is quick)
+   - **Volume Disk**: `10` GB, mounted at `/workspace` (keeps models, accounts and monitoring data across restarts)
+   - **Environment Variables**: `GRAFANA_PASSWORD` = a long password only you know. Optional: `QUESTIONS_PER_USER` (default 25).
 5. Click **Deploy On-Demand**.
 6. Open the pod's **Logs**. The first start downloads the models (a minute or two). Wait for `DocLens Lite is ready on port 8000`.
-7. Click **Connect**, then **HTTP Service [Port 8000]**. Your app opens at a link like `https://<pod-id>-8000.proxy.runpod.net`.
+7. Click **Connect**:
+   - **HTTP Service [Port 8000]** is the app, at `https://<pod-id>-8000.proxy.runpod.net`. This is the link you share.
+   - **HTTP Service [Port 3000]** is Grafana. Sign in as `admin` with your `GRAFANA_PASSWORD`. The DocLens dashboard opens first and shows the last 72 hours.
 8. **When you are done, stop paying**: click **Stop** to pause the pod (you then pay only for the volume, a few cents a month), or **Terminate** to delete it and stop all charges.
 
-Anyone with the proxy link can use the app while the pod runs, so only upload documents you are happy to share, and stop the pod when you finish.
+Anyone with the app link can create an account and use their question allowance, so only share the app link, and stop the pod when the run is over.
 
 ## How it works
 
@@ -85,19 +93,52 @@ flowchart LR
 4. **Search**: the question is embedded the same way, and the four passages closest to it are picked (cosine similarity, plain NumPy).
 5. **Answer**: `llama3.2` gets only those passages and is told to answer from them, cite pages like `[p. 3]`, and say *"I could not find this in the document"* when the answer is not there. The app then shows the sentence from each cited page that backs the answer.
 
-The whole pipeline is one file, [`app.py`](app.py), under 200 lines. The page is plain HTML in [`static/index.html`](static/index.html).
+The RAG pipeline is the first 150 lines of [`app.py`](app.py). The page is plain HTML in [`static/index.html`](static/index.html).
+
+## Sign-in and limits
+
+[`auth.py`](auth.py) keeps accounts in a SQLite file. Passwords are hashed with scrypt and a random salt, sessions are random tokens in an HttpOnly cookie, and each account can ask `QUESTIONS_PER_USER` questions. Every user gets their own document. Set `ALLOW_SIGNUPS=false` to close sign-ups.
+
+## Monitoring
+
+![Grafana dashboard for DocLens Lite: accounts, active users, questions, answer time, errors, CPU, memory and GPU](docs/grafana.png)
+
+```mermaid
+flowchart LR
+    U[Visitors] --> APP[DocLens Lite :8000]
+    APP -->|/metrics :9100| P[(Prometheus<br/>7-day retention)]
+    P --> G[Grafana :3000<br/>admin password]
+    YOU[You] --> G
+```
+
+[`metrics.py`](metrics.py) exposes Prometheus metrics on port 9100, kept off the public port:
+
+| Metric | What it tells you |
+|---|---|
+| `doclens_users` | Accounts created so far |
+| `doclens_active_users` | People who used the app in the last 15 minutes |
+| `doclens_signups_total`, `doclens_logins_total{result}` | Sign-ups, sign-ins and failed sign-ins |
+| `doclens_questions_total{result}` | Questions: `answered`, `not_found`, `limit`, `error` |
+| `doclens_answer_seconds` | How long answers take (histogram, so median and slowest 5%) |
+| `doclens_uploads_total{result}` | PDFs loaded and failed |
+| `doclens_cpu_percent`, `doclens_memory_*` | Machine CPU and memory |
+| `doclens_gpu_percent`, `doclens_gpu_memory_*` | GPU use, read from `nvidia-smi` when there is a GPU |
+
+Grafana is set up from files in [`monitoring/`](monitoring): the Prometheus data source and the dashboard load on start, nobody can sign up to Grafana, and anonymous access is off. The dashboard defaults to the last 72 hours and refreshes every 30 seconds. It is generated by [`scripts/make_dashboard.py`](scripts/make_dashboard.py), so the panels are easy to read and change.
 
 ## Project layout
 
 ```
-app.py                      the RAG pipeline and the API
-static/index.html           the page you see
-samples/tenancy-agreement.pdf   an invented 3-page agreement to try
-tests/                      tests that run without Ollama
-scripts/make_sample_pdf.py  rebuilds the sample PDF
-scripts/screenshot.py       takes the screenshot above
-docker-compose.yml          Ollama + model download + the app
-runpod/                     one image with Ollama + the app, for RunPod
+app.py                         the RAG pipeline and the API
+auth.py                        accounts, sessions and the question limit
+metrics.py                     Prometheus metrics
+static/index.html              the page you see
+samples/tenancy-agreement.pdf  an invented 3-page agreement to try
+monitoring/                    Prometheus config, Grafana data source and dashboard
+docker-compose.yml             Ollama + models + app + Prometheus + Grafana
+runpod/                        one image with everything inside, for RunPod
+tests/                         tests that run without Ollama
+scripts/                       sample PDF, dashboard, screenshots and the image check
 ```
 
 ## Settings
@@ -107,19 +148,31 @@ runpod/                     one image with Ollama + the app, for RunPod
 | `OLLAMA_URL` | `http://localhost:11434` | Where Ollama runs |
 | `CHAT_MODEL` | `llama3.2` | The model that writes answers |
 | `EMBED_MODEL` | `nomic-embed-text` | The model that embeds passages |
+| `QUESTIONS_PER_USER` | `25` | Questions each account can ask |
+| `ALLOW_SIGNUPS` | `true` | Set to `false` to stop new accounts |
+| `MAX_UPLOAD_MB` | `10` | Largest PDF accepted |
+| `DB_PATH` | `data/doclens.db` | The SQLite file for accounts |
+| `METRICS_PORT` | `9100` | Port for Prometheus metrics (`0` turns it off) |
+| `GRAFANA_PASSWORD` | `doclens` locally, random on RunPod if unset | Grafana `admin` password |
 
-## Tests
+## Tests and CI
 
 ```bash
 pip install -r requirements.txt pytest
 pytest
 ```
 
-The tests swap the two Ollama calls for simple fakes, so they run in under a second.
+The tests swap the two Ollama calls for simple fakes, so they run in about a second. They cover sign-up, sign-in, the question limit, password hashing and the metrics.
+
+GitHub Actions also:
+
+- **Tests** on every push.
+- **Publish image**: builds the RunPod image, starts it, signs up three users, asks real questions, checks the numbers reached Prometheus and that Grafana refuses visitors without the password, and only then pushes the image.
+- **Demo screenshot**: runs the real model on a GitHub runner, asks the sample question in a browser and commits the screenshot and GIF above.
 
 ## Limits
 
-This is a learning project, kept small on purpose. It holds one PDF at a time in memory, does not read scanned PDFs (no OCR), and a 3B model can still get things wrong, which is why every answer shows its source sentence so you can check it.
+This is a learning project, kept small on purpose. Documents are held in memory (one per user) and are gone after a restart. There is no email verification or password reset, scanned PDFs aren't read (no OCR), and a 3B model can still get things wrong, which is why every answer shows its source sentence so you can check it.
 
 ## License
 
