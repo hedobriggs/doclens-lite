@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DocLens Lite</title>
+<style>
+  :root {
+    --ink: #14181d;
+    --ink-soft: #4a4f55;
+    --paper: #f5f1e8;
+    --card: #fffdf8;
+    --line: #e2dccd;
+    --brass: #a8843f;
+    --brass-soft: #f1e6cc;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 17px/1.55 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 48px 24px 64px; }
+  h1 {
+    font: 400 44px/1.1 Georgia, "Times New Roman", serif;
+    margin: 0 0 8px;
+    letter-spacing: -0.5px;
+  }
+  h1 span { color: var(--brass); }
+  .lead { margin: 0 0 32px; color: var(--ink-soft); font-size: 19px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 22px 24px;
+    margin-bottom: 18px;
+  }
+  .step { font-size: 13px; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase; color: var(--brass); margin-bottom: 10px; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  button, .file-label {
+    font: inherit; font-weight: 600; font-size: 16px;
+    border-radius: 10px; padding: 11px 18px; cursor: pointer;
+    border: 1px solid var(--ink); background: var(--ink); color: var(--paper);
+  }
+  button.secondary { background: transparent; color: var(--ink); border-color: var(--line); }
+  button:disabled { opacity: .5; cursor: wait; }
+  input[type=file] { display: none; }
+  .doc-name { font-weight: 600; }
+  .doc-name::before { content: "📄 "; }
+  .muted { color: var(--ink-soft); font-size: 15px; }
+  form.ask { display: flex; gap: 10px; }
+  form.ask input {
+    flex: 1; font: inherit; font-size: 18px; padding: 12px 14px;
+    border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink);
+  }
+  form.ask input:focus { outline: 2px solid var(--brass); border-color: var(--brass); }
+  .question { font-size: 15px; color: var(--ink-soft); margin: 0 0 6px; }
+  .answer { font-size: 22px; line-height: 1.45; margin: 0 0 14px; }
+  .cite {
+    display: inline-block; font-size: 15px; font-weight: 600;
+    background: var(--brass-soft); color: #6d5321; border-radius: 6px; padding: 0 7px; margin: 0 1px 0 4px;
+  }
+  .sources-title { font-size: 13px; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase; color: var(--ink-soft); margin: 18px 0 8px; }
+  .source {
+    border-left: 3px solid var(--brass); background: #faf6ec;
+    padding: 10px 14px; border-radius: 0 8px 8px 0; margin-bottom: 10px; font-size: 15px;
+  }
+  .source b { display: block; font-size: 13px; color: #6d5321; margin-bottom: 2px; }
+  .error { color: #9b2c1f; }
+  .hidden { display: none; }
+  footer { margin-top: 28px; font-size: 14px; color: var(--ink-soft); }
+</style>
+</head>
+<body>
+<main>
+  <h1>DocLens <span>Lite</span></h1>
+  <p class="lead">Upload a PDF, ask a question, get an answer with the page it came from.</p>
+
+  <section class="card">
+    <div class="step">1 · Your document</div>
+    <div class="row" id="pick">
+      <label class="file-label" for="file">Upload a PDF</label>
+      <input id="file" type="file" accept="application/pdf">
+      <button class="secondary" id="sample" type="button">Try a sample tenancy agreement</button>
+    </div>
+    <p class="muted hidden" id="status"></p>
+  </section>
+
+  <section class="card" id="ask-card">
+    <div class="step">2 · Ask a question</div>
+    <form class="ask" id="ask">
+      <input id="q" placeholder="e.g. How much notice do I need to give to move out?" autocomplete="off" disabled>
+      <button id="ask-btn" disabled>Ask</button>
+    </form>
+  </section>
+
+  <section class="card hidden" id="result">
+    <p class="question" id="asked"></p>
+    <p class="answer" id="answer"></p>
+    <div id="sources"></div>
+  </section>
+
+  <footer>Runs on your own machine with Ollama. Nothing leaves your computer.</footer>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+
+function setStatus(html, isError = false) {
+  $("status").innerHTML = html;
+  $("status").className = isError ? "error" : "muted";
+}
+
+async function call(url, options) {
+  const res = await fetch(url, options);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || "Something went wrong.");
+  return data;
+}
+
+async function loadDocument(request) {
+  $("sample").disabled = true;
+  setStatus("Reading the PDF and indexing it…");
+  try {
+    const info = await request();
+    setStatus(`<span class="doc-name">${escapeHtml(info.name)}</span> · ${info.pages} pages ready`);
+    $("q").disabled = $("ask-btn").disabled = false;
+    $("q").focus();
+  } catch (e) {
+    setStatus(escapeHtml(e.message), true);
+  } finally {
+    $("sample").disabled = false;
+  }
+}
+
+$("file").addEventListener("change", () => {
+  const file = $("file").files[0];
+  if (!file) return;
+  const body = new FormData();
+  body.append("file", file);
+  loadDocument(() => call("/api/upload", { method: "POST", body }));
+});
+
+$("sample").addEventListener("click", () => loadDocument(() => call("/api/sample", { method: "POST" })));
+
+$("ask").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const question = $("q").value.trim();
+  if (!question) return;
+  $("ask-btn").disabled = true;
+  $("result").classList.remove("hidden");
+  $("asked").textContent = question;
+  $("answer").textContent = "Thinking…";
+  $("sources").innerHTML = "";
+  try {
+    const data = await call("/api/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question }),
+    });
+    $("answer").innerHTML = escapeHtml(data.answer).replace(/\[p\.\s*(\d+)\]/g, '<span class="cite">p. $1</span>');
+    if (data.sources.length) {
+      $("sources").innerHTML = '<div class="sources-title">From the document</div>' + data.sources
+        .map((s) => `<div class="source"><b>Page ${s.page}</b>“${escapeHtml(s.text)}”</div>`)
+        .join("");
+    }
+  } catch (e) {
+    $("answer").innerHTML = `<span class="error">${escapeHtml(e.message)}</span>`;
+  } finally {
+    $("ask-btn").disabled = false;
+  }
+});
+</script>
+</body>
+</html>

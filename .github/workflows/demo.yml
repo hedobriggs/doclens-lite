@@ -1,0 +1,40 @@
+# Runs the real app with Ollama on a GitHub runner, asks the sample question,
+# and commits a fresh docs/screenshot.png and docs/demo.gif.
+name: Demo screenshot
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install and start Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          (ollama serve > /tmp/ollama.log 2>&1 &)
+          sleep 5
+          ollama pull llama3.2
+          ollama pull nomic-embed-text
+      - name: Start DocLens Lite
+        run: |
+          pip install -r requirements.txt playwright pillow
+          playwright install --with-deps chromium
+          (uvicorn app:app --port 8000 > /tmp/app.log 2>&1 &)
+          sleep 3
+      - name: Ask the sample question and take screenshots
+        run: python scripts/screenshot.py
+      - name: Commit the screenshots
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshot.png docs/demo.gif
+          git commit -m "Update demo screenshot" || echo "No changes"
+          git push
+      - if: always()
+        run: tail -n 50 /tmp/app.log /tmp/ollama.log
