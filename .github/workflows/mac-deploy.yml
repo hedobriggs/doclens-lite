@@ -1,0 +1,28 @@
+# Redeploys DocLens Lite on your own Mac after every push to main.
+# It runs on a "self-hosted runner": a small GitHub program on the Mac that
+# waits for jobs. Setup steps are in the README ("Redeploy on your Mac on every push").
+#
+# Safety: this only runs for pushes to main (and the Run workflow button), never
+# for pull requests, so code from someone else's fork can't run on your Mac.
+name: Deploy to my Mac
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mac-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    # Only the runner you labelled doclens-mac picks this up. If the Mac is off
+    # or asleep, the job waits (up to a day) and runs when it wakes.
+    runs-on: [self-hosted, macOS, doclens-mac]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restart DocLens Lite with the new code
+        run: |
+          export PATH="/usr/local/bin:/opt/homebrew/bin:$PATH"
+          bash mac.sh start

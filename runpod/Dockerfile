@@ -13,7 +13,8 @@ COPY --from=grafana /usr/share/grafana /usr/share/grafana
 
 WORKDIR /app
 COPY requirements.txt .
-RUN python3 -m venv /venv && /venv/bin/pip install --no-cache-dir -r requirements.txt
+# bcrypt hashes the Prometheus password in start.sh.
+RUN python3 -m venv /venv && /venv/bin/pip install --no-cache-dir -r requirements.txt bcrypt
 COPY app.py auth.py metrics.py ./
 COPY static static
 COPY samples samples
@@ -25,6 +26,7 @@ ENV OLLAMA_HOST=127.0.0.1:11434 \
     OLLAMA_URL=http://127.0.0.1:11434 \
     CHAT_MODEL=llama3.2 \
     EMBED_MODEL=nomic-embed-text
-# 8000 = the app, 3000 = Grafana. Prometheus (9090) and metrics (9100) stay inside.
-EXPOSE 8000 3000
+# 8000 = the app, 3000 = Grafana, 9090 = Prometheus (both password protected).
+# The raw metrics (9100) stay inside.
+EXPOSE 8000 3000 9090
 ENTRYPOINT ["/start.sh"]

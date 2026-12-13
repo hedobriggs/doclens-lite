@@ -6,3 +6,9 @@ datasources:
     access: proxy
     url: ${PROMETHEUS_URL}
     isDefault: true
+    # The RunPod image puts a password on Prometheus (PROMETHEUS_PASSWORD).
+    # Under docker compose it has none, and Prometheus ignores these.
+    basicAuth: true
+    basicAuthUser: admin
+    secureJsonData:
+      basicAuthPassword: ${PROMETHEUS_PASSWORD}

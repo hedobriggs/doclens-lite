@@ -1,0 +1,27 @@
+# For a Mac that already has the Ollama app installed (Intel or Apple Silicon).
+# Ollama in Docker on a Mac can't use the GPU and needs a lot of memory, so this
+# uses the Ollama app on the Mac instead and runs only the app, Prometheus and
+# Grafana in Docker, with small memory limits. Start it with bash mac.sh start
+services:
+  # Not started: the Mac's own Ollama app does this job.
+  ollama:
+    profiles: ["docker-ollama"]
+  models:
+    profiles: ["docker-ollama"]
+
+  app:
+    environment:
+      OLLAMA_URL: http://host.docker.internal:11434
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on: !reset {}
+    # Only this Mac can open it (not other devices on the Wi-Fi).
+    ports: !override
+      - "127.0.0.1:8000:8000"
+    mem_limit: 512m
+
+  prometheus:
+    mem_limit: 256m
+
+  grafana:
+    mem_limit: 512m

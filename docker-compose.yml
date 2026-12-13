@@ -1,6 +1,12 @@
 # One command: docker compose up
 # App:     http://localhost:8000  (the first start downloads about 2.3 GB of models)
 # Grafana: http://localhost:3000  (user admin, password from GRAFANA_PASSWORD, default "doclens")
+# Prometheus: http://localhost:9090 (only reachable from this computer)
+# On a Mac with the Ollama app installed, use bash mac.sh start instead (see README).
+# One name for every copy of this folder, so a downloaded copy and the copy the
+# Mac deploy job uses share the same containers, accounts and charts.
+name: doclens-lite
+
 services:
   ollama:
     image: ollama/ollama:latest
@@ -40,6 +46,8 @@ services:
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.retention.time=7d
+    ports:
+      - "127.0.0.1:9090:9090"
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus:/prometheus

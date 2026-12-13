@@ -25,6 +25,7 @@ docker compose up
 
 - **The app**: open **http://localhost:8000**, create an account, click **Try a sample tenancy agreement**, and ask something.
 - **The dashboard**: open **http://localhost:3000** and sign in as `admin` with password `doclens` (set your own with `GRAFANA_PASSWORD=... docker compose up`).
+- **Prometheus**: open **http://localhost:9090** to look at the raw metrics and try your own queries. It is only reachable from your own computer.
 
 Questions to try:
 
@@ -34,6 +35,56 @@ Questions to try:
 - *Is there a gym?* (it should say it could not find this)
 
 The first start downloads two models (about 2.3 GB). After that it starts in seconds.
+
+## Run it on a Mac
+
+Ollama inside Docker on a Mac can't use the Mac's GPU and needs a lot of memory, so on a Mac it is better to use the [Ollama app](https://ollama.com/download) and run only the app, Prometheus and Grafana in Docker. [`docker-compose.mac.yml`](docker-compose.mac.yml) does that, with small memory limits, and [`mac.sh`](mac.sh) starts it.
+
+**Will it fit on an 8 GB Mac?** Yes, if you close other big apps first. Roughly: macOS uses about 3 GB, the Ollama app with Llama 3.2 3B uses about 2.5 to 3 GB while it answers, and the three containers use about 0.5 GB (capped at 1.25 GB). Set Docker Desktop's memory to 2 GB so it doesn't hold on to more. On an Intel Mac an answer takes roughly 20 to 60 seconds, because the model runs on the CPU. On Apple Silicon it is much quicker.
+
+You need [Docker Desktop](https://www.docker.com/products/docker-desktop/) and the Ollama app. Then, in Terminal:
+
+```bash
+cd doclens-lite
+bash mac.sh start
+```
+
+It checks that Docker and Ollama are running, downloads `llama3.2` and `nomic-embed-text` into Ollama if they are missing, starts everything and prints the links:
+
+- App: **http://localhost:8000**
+- Grafana: **http://localhost:3000** (user `admin`, password `doclens`)
+- Prometheus: **http://localhost:9090**
+
+`bash mac.sh stop` stops it (accounts and charts are kept), `bash mac.sh logs` shows the app's log, and `bash mac.sh status` shows what is running. Everything is only reachable from the Mac itself.
+
+On a Mac, the CPU and memory panels in Grafana show Docker's small Linux machine, not the whole Mac, and the GPU panels stay empty.
+
+### Redeploy on your Mac on every push
+
+[`.github/workflows/mac-deploy.yml`](.github/workflows/mac-deploy.yml) restarts the Mac version with the newest code whenever something is pushed to `main`. It runs on a **self-hosted runner**, a small program from GitHub that sits on your Mac and waits for jobs. It's free. It only works while the Mac is on and awake; if it's asleep, the job waits and runs when it wakes (GitHub gives up after a day).
+
+It only runs for pushes to `main` and the **Run workflow** button, never for pull requests, so if the repo is public, code from someone else's fork can't run on your Mac. Only people who can push to `main` can make it run something.
+
+**One-time setup** (about 10 minutes):
+
+1. On GitHub, open the repo, then **Settings → Actions → Runners → New self-hosted runner**, and pick **macOS** and **x64** (or **ARM64** on Apple Silicon).
+2. Open Terminal and go to your home folder first:
+   ```bash
+   cd ~
+   ```
+3. Copy and paste the commands from the GitHub page one at a time, under **Download** and then **Configure**. When `./config.sh` asks questions, press Enter to accept each default, **except** for *"Enter any additional labels"*: type `doclens-mac` there.
+4. Don't run `./run.sh`. Instead, make the runner start by itself whenever you log in:
+   ```bash
+   cd ~/actions-runner
+   ./svc.sh install
+   ./svc.sh start
+   ```
+5. Back on the GitHub page, the runner should show as **Idle** (green).
+6. Test it: open the repo's **Actions** tab, click **Deploy to my Mac**, then **Run workflow**. When it goes green, open http://localhost:8000.
+
+Docker Desktop has to be open for a deploy to work. In Docker Desktop's settings, tick **Start Docker Desktop when you sign in** so you don't have to remember. The deployed copy lives in `~/actions-runner/_work/doclens-lite/doclens-lite`, and it shares its accounts and charts with any other copy you start with `bash mac.sh start`.
+
+To stop the automatic deploys: `cd ~/actions-runner && ./svc.sh stop`. To remove the runner completely: `./svc.sh uninstall`, then remove it on the GitHub Runners page.
 
 <details>
 <summary>Run it without Docker</summary>
@@ -61,7 +112,7 @@ RunPod runs one container per pod, so this repo also publishes a single image wi
 3. Pick a GPU with 16 GB of memory or more. An **RTX A5000** (24 GB) was about $0.27 an hour when this was written, so a 72-hour run is roughly $20. See [current prices](https://www.runpod.io/pricing).
 4. Click **Edit Template** (or **Change Template**, then start a blank one) and set:
    - **Container Image**: `ghcr.io/hedobriggs/doclens-lite:latest`
-   - **Expose HTTP Ports**: `8000,3000`
+   - **Expose HTTP Ports**: `8000,3000,9090`
    - **Container Disk**: `20` GB
    - **Volume Disk**: `10` GB, mounted at `/workspace` (keeps models, accounts and monitoring data across restarts)
    - **Environment Variables**: `GRAFANA_PASSWORD` = a long password only you know. Optional: `QUESTIONS_PER_USER` (default 25).
@@ -70,9 +121,10 @@ RunPod runs one container per pod, so this repo also publishes a single image wi
 7. Click **Connect**:
    - **HTTP Service [Port 8000]** is the app, at `https://<pod-id>-8000.proxy.runpod.net`. This is the link you share.
    - **HTTP Service [Port 3000]** is Grafana. Sign in as `admin` with your `GRAFANA_PASSWORD`. The DocLens dashboard opens first and shows the last 72 hours.
+   - **HTTP Service [Port 9090]** is Prometheus. Your browser asks for a user name and password: `admin` and your `GRAFANA_PASSWORD`.
 8. **When you are done, stop paying**: click **Stop** to pause the pod (you then pay only for the volume, a few cents a month), or **Terminate** to delete it and stop all charges.
 
-Anyone with the app link can create an account and use their question allowance, so only share the app link, and stop the pod when the run is over.
+Anyone with the app link can create an account and use their question allowance, so only share the app link (keep the 3000 and 9090 links to yourself), and stop the pod when the run is over.
 
 ## How it works
 
@@ -109,6 +161,7 @@ flowchart LR
     APP -->|/metrics :9100| P[(Prometheus<br/>7-day retention)]
     P --> G[Grafana :3000<br/>admin password]
     YOU[You] --> G
+    YOU --> P
 ```
 
 [`metrics.py`](metrics.py) exposes Prometheus metrics on port 9100, kept off the public port:
@@ -124,6 +177,15 @@ flowchart LR
 | `doclens_cpu_percent`, `doclens_memory_*` | Machine CPU and memory |
 | `doclens_gpu_percent`, `doclens_gpu_memory_*` | GPU use, read from `nvidia-smi` when there is a GPU |
 
+Prometheus has its own page on port 9090, where you can type a query and see the numbers behind the dashboard. Some to try:
+
+- `doclens_questions_total`: every question so far, split by result
+- `rate(doclens_questions_total[5m])`: questions per second over the last 5 minutes
+- `histogram_quantile(0.95, sum by (le) (rate(doclens_answer_seconds_bucket[15m])))`: the slowest 5% of answer times
+- `up`: whether Prometheus can reach the app (1 means yes)
+
+Under Docker Compose it is only reachable from your own computer. In the RunPod image it is open on port 9090 but asks for `admin` and the `GRAFANA_PASSWORD`, because Prometheus has no sign-in of its own and RunPod's port links are public.
+
 Grafana is set up from files in [`monitoring/`](monitoring): the Prometheus data source and the dashboard load on start, nobody can sign up to Grafana, and anonymous access is off. The dashboard defaults to the last 72 hours and refreshes every 30 seconds. It is generated by [`scripts/make_dashboard.py`](scripts/make_dashboard.py), so the panels are easy to read and change.
 
 ## Project layout
@@ -136,6 +198,9 @@ static/index.html              the page you see
 samples/tenancy-agreement.pdf  an invented 3-page agreement to try
 monitoring/                    Prometheus config, Grafana data source and dashboard
 docker-compose.yml             Ollama + models + app + Prometheus + Grafana
+docker-compose.mac.yml         Mac version: uses the Ollama app, smaller memory limits
+mac.sh                         start, stop and check the Mac version
+.github/workflows/             tests, the RunPod image, screenshots and the Mac deploy
 runpod/                        one image with everything inside, for RunPod
 tests/                         tests that run without Ollama
 scripts/                       sample PDF, dashboard, screenshots and the image check
@@ -153,7 +218,7 @@ scripts/                       sample PDF, dashboard, screenshots and the image 
 | `MAX_UPLOAD_MB` | `10` | Largest PDF accepted |
 | `DB_PATH` | `data/doclens.db` | The SQLite file for accounts |
 | `METRICS_PORT` | `9100` | Port for Prometheus metrics (`0` turns it off) |
-| `GRAFANA_PASSWORD` | `doclens` locally, random on RunPod if unset | Grafana `admin` password |
+| `GRAFANA_PASSWORD` | `doclens` locally, random on RunPod if unset | Grafana `admin` password (and Prometheus's on RunPod) |
 
 ## Tests and CI
 
@@ -167,7 +232,8 @@ The tests swap the two Ollama calls for simple fakes, so they run in about a sec
 GitHub Actions also:
 
 - **Tests** on every push.
-- **Publish image**: builds the RunPod image, starts it, signs up three users, asks real questions, checks the numbers reached Prometheus and that Grafana refuses visitors without the password, and only then pushes the image.
+- **Publish image**: builds the RunPod image, starts it, signs up three users, asks real questions, checks the numbers reached Prometheus and that Grafana and Prometheus refuse visitors without the password, and only then pushes the image.
+- **Deploy to my Mac**: on every push to `main`, restarts the Mac version on your own Mac through a self-hosted runner (see above).
 - **Demo screenshot**: runs the real model on a GitHub runner, asks the sample question in a browser and commits the screenshot and GIF above.
 
 ## Limits

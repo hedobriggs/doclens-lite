@@ -1,6 +1,7 @@
 #!/bin/sh
 # Starts Ollama, Prometheus and Grafana, downloads the models (once),
-# then starts the app on port 8000. Grafana is on port 3000.
+# then starts the app on port 8000. Grafana is on port 3000 and Prometheus on
+# port 9090, both behind the admin password (GRAFANA_PASSWORD).
 set -e
 
 # Keep models, accounts and monitoring data on the RunPod volume, so they
@@ -18,11 +19,19 @@ fi
 
 ollama serve > "$DATA/ollama.log" 2>&1 &
 
+# Prometheus has no sign-in of its own, so give its web page the same
+# admin password as Grafana (RunPod's port links are public URLs).
+WEB_CONFIG=/tmp/prometheus-web.yml
+HASH=$(GRAFANA_PASSWORD="$GRAFANA_PASSWORD" /venv/bin/python -c \
+  'import bcrypt, os; print(bcrypt.hashpw(os.environ["GRAFANA_PASSWORD"].encode(), bcrypt.gensalt()).decode())')
+printf 'basic_auth_users:\n  admin: %s\n' "$HASH" > "$WEB_CONFIG"
+
 prometheus \
   --config.file=/app/monitoring/prometheus-single.yml \
+  --web.config.file="$WEB_CONFIG" \
   --storage.tsdb.path="$DATA/prometheus" \
   --storage.tsdb.retention.time=7d \
-  --web.listen-address=127.0.0.1:9090 \
+  --web.listen-address=0.0.0.0:9090 \
   > "$DATA/prometheus.log" 2>&1 &
 
 # Grafana only reads GF_SECURITY_ADMIN_PASSWORD when it first creates its database,
@@ -41,6 +50,7 @@ GF_PATHS_LOGS="$DATA/grafana" \
 GF_PATHS_PROVISIONING=/app/monitoring/grafana/provisioning \
 GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/app/monitoring/grafana/dashboards/doclens.json \
 PROMETHEUS_URL=http://127.0.0.1:9090 \
+PROMETHEUS_PASSWORD="$GRAFANA_PASSWORD" \
 DASHBOARDS_DIR=/app/monitoring/grafana/dashboards \
   /usr/share/grafana/bin/grafana server --homepath /usr/share/grafana \
   > "$DATA/grafana.log" 2>&1 &
@@ -50,5 +60,5 @@ echo "Downloading models (first start only)..."
 ollama pull "$CHAT_MODEL"
 ollama pull "$EMBED_MODEL"
 
-echo "DocLens Lite is ready on port 8000 (Grafana on port 3000, user admin)"
+echo "DocLens Lite is ready on port 8000 (Grafana on port 3000 and Prometheus on port 9090, user admin)"
 exec /venv/bin/uvicorn app:app --host 0.0.0.0 --port 8000
