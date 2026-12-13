@@ -90,16 +90,15 @@
   <p class="lead">Upload a PDF, ask a question, get an answer with the page it came from.</p>
 
   <section class="card hidden" id="auth-card">
-    <div class="step">Sign in or create an account</div>
+    <div class="step" id="auth-title">Sign in</div>
     <form class="auth" id="auth" novalidate>
       <input id="email" type="email" placeholder="Email" autocomplete="email" required>
-      <input id="password" type="password" placeholder="Password (8+ characters)" autocomplete="current-password" minlength="8" required>
+      <input id="password" type="password" placeholder="Password" autocomplete="current-password" minlength="8" required>
       <div class="row">
-        <button id="login-btn" type="submit">Sign in</button>
-        <button class="secondary" id="signup-btn" type="button">Create account</button>
+        <button id="auth-btn" type="submit">Sign in</button>
       </div>
-      <p class="muted" id="auth-status" aria-live="polite">New here? Type your email and a password, then click Create account. Each account gets a limited number of questions on this demo.</p>
-      <p class="muted" style="margin: 0; font-size: 14px">Forgot your password? Ask the person who runs this demo to reset it for you.</p>
+      <p class="muted" id="auth-status" aria-live="polite">Enter your email and password to sign in.</p>
+      <p class="muted" style="margin: 0"><span id="switch-text">New here?</span> <button class="linklike" id="switch-mode" type="button">Create an account</button></p>
     </form>
   </section>
 
@@ -230,11 +229,28 @@ function formReady(creating) {
   return true;
 }
 
-async function authenticate(url, working) {
-  if (!formReady(url.endsWith("signup"))) return;
+// The form has two modes: signing in, or creating a new account. The link
+// under the form switches between them.
+let creating = false;
+
+function setMode(newAccount) {
+  creating = newAccount;
+  $("auth-title").textContent = creating ? "Create your account" : "Sign in";
+  $("auth-btn").textContent = creating ? "Create account" : "Sign in";
+  $("password").placeholder = creating ? "Choose a password (8+ characters)" : "Password";
+  $("password").autocomplete = creating ? "new-password" : "current-password";
+  $("switch-text").textContent = creating ? "Already have an account?" : "New here?";
+  $("switch-mode").textContent = creating ? "Sign in" : "Create an account";
+  authHint(creating ? "Each account gets a limited number of questions on this demo."
+                    : "Enter your email and password to sign in.");
+}
+
+async function authenticate() {
+  if (!formReady(creating)) return;
+  const url = creating ? "/api/signup" : "/api/login";
   const body = JSON.stringify({ email: $("email").value, password: $("password").value });
-  $("login-btn").disabled = $("signup-btn").disabled = true;
-  $("auth-status").textContent = working;
+  $("auth-btn").disabled = $("switch-mode").disabled = true;
+  $("auth-status").textContent = creating ? "Creating your account…" : "Signing you in…";
   try {
     await call(url, { method: "POST", headers: { "Content-Type": "application/json" }, body });
     $("password").value = "";
@@ -243,12 +259,12 @@ async function authenticate(url, working) {
   } catch (e) {
     authError(e instanceof TypeError ? "Could not reach DocLens. Is it still running?" : e.message);
   } finally {
-    $("login-btn").disabled = $("signup-btn").disabled = false;
+    $("auth-btn").disabled = $("switch-mode").disabled = false;
   }
 }
 
-$("auth").addEventListener("submit", (event) => { event.preventDefault(); authenticate("/api/login", "Signing you in…"); });
-$("signup-btn").addEventListener("click", () => authenticate("/api/signup", "Creating your account…"));
+$("auth").addEventListener("submit", (event) => { event.preventDefault(); authenticate(); });
+$("switch-mode").addEventListener("click", () => { setMode(!creating); $("email").focus(); });
 $("logout").addEventListener("click", async () => { await call("/api/logout", { method: "POST" }); location.reload(); });
 
 async function loadDocument(request) {
