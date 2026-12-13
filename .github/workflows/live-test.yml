@@ -10,10 +10,10 @@ on:
         required: true
       accounts:
         description: "Test accounts"
-        default: "10"
-      parallel:
-        description: "Accounts asking at the same time"
-        default: "5"
+        default: "40"
+      ramp:
+        description: "Start accounts in waves of this many at once (blank = 5 at a time)"
+        default: "5,10,20,40"
 jobs:
   live-test:
     runs-on: ubuntu-latest
@@ -27,8 +27,8 @@ jobs:
         env:
           URL: ${{ inputs.url }}
           ACCOUNTS: ${{ inputs.accounts }}
-          PARALLEL: ${{ inputs.parallel }}
-        run: python scripts/remote_test.py "$URL" --accounts "$ACCOUNTS" --parallel "$PARALLEL"
+          RAMP: ${{ inputs.ramp }}
+        run: python scripts/remote_test.py "$URL" --accounts "$ACCOUNTS" --ramp "$RAMP"
       - name: Show the report
         if: always()
         run: cat remote-test-report.md >> "$GITHUB_STEP_SUMMARY" || true
