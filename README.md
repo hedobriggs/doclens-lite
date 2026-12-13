@@ -190,7 +190,7 @@ docker compose exec app python feedback.py > thumbs-down.csv
 docker compose exec app python feedback.py --all > all-answers.csv   # rated or not
 
 # RunPod: in the pod's web terminal (Connect > Start Web Terminal)
-/venv/bin/python /app/feedback.py
+cd /app && DB_PATH=/workspace/doclens/doclens.db /venv/bin/python feedback.py
 ```
 
 The CSV includes each person's email, so treat it as private.
