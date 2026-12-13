@@ -32,7 +32,7 @@ jobs:
       - name: Build
         run: docker build -f runpod/Dockerfile -t doclens-lite --label org.opencontainers.image.source=https://github.com/${{ github.repository }} .
       - name: Start it
-        run: docker run -d --name app -p 8000:8000 -p 3000:3000 -e GRAFANA_PASSWORD doclens-lite
+        run: docker run -d --name app -p 8000:8000 -p 3000:3000 -p 9090:9090 -e GRAFANA_PASSWORD doclens-lite
       - name: Check sign-up, answers, metrics and Grafana
         run: sh scripts/check_image.sh
       - if: failure()

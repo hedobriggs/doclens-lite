@@ -5,6 +5,7 @@
 set -e
 APP=${APP_URL:-http://localhost:8000}
 GRAFANA=${GRAFANA_URL:-http://localhost:3000}
+PROMETHEUS=${PROMETHEUS_URL:-http://localhost:9090}
 
 echo "Waiting for the app..."
 for i in $(seq 1 120); do curl -sf "$APP/" > /dev/null && break; sleep 5; done
@@ -47,5 +48,10 @@ query 'sum(doclens_questions_total)'
 echo "Checking the dashboard is installed and Grafana needs a password..."
 curl -sf -u "admin:$GRAFANA_PASSWORD" "$GRAFANA/api/dashboards/uid/doclens-lite" > /dev/null
 code=$(curl -s -o /dev/null -w '%{http_code}' "$GRAFANA/api/dashboards/uid/doclens-lite")
+[ "$code" = "401" ]
+echo "Checking Prometheus's own page works and needs the password..."
+curl -sf -u "admin:$GRAFANA_PASSWORD" -G "$PROMETHEUS/api/v1/query" --data-urlencode "query=doclens_users" | grep -q '"3"'
+curl -sf -u "admin:$GRAFANA_PASSWORD" "$PROMETHEUS/query" > /dev/null
+code=$(curl -s -o /dev/null -w '%{http_code}' "$PROMETHEUS/api/v1/query?query=up")
 [ "$code" = "401" ]
 echo "All checks passed."
