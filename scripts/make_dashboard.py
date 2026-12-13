@@ -66,22 +66,19 @@ stat("Signed in (7 days)", "doclens_signed_in_users", color=GREEN, description=(
     "most people never click Sign out, so this means 'signed in this week', not 'on the site now'. "
     "For right now, see Active now."))
 stat("Active now", "doclens_active_users", description="Did something in the app in the last 15 minutes")
-stat("Active today", "doclens_daily_active_users", description="Did something in the app in the last 24 hours")
-stat("Active this week", "doclens_weekly_active_users", description="Did something in the app in the last 7 days")
-
-# Row 2: do they come back, and do they get answers?
 stat("Returning users", "doclens_returning_users", color=GREEN,
      description="Used the app on 2 or more different days. The best single sign that people find it useful.")
 stat("Questions", f"round(sum(increase({ANSWERED}[$__range])))",
      description="Questions the model worked on in the selected time range (not counting ones refused by the limit or errors)")
-stat("Answers", f"round({FOUND})", color=GREEN,
-     description="Questions that got an answer with a page and quote. The rest got 'I could not find this in the document'.")
+
+# Row 2: do they get answers, and is it healthy?
 stat("Found an answer", f"100 * {FOUND} / clamp_min(sum(increase({ANSWERED}[$__range])), 1)", "percent", GREEN,
-     "Share of questions that got an answer instead of 'could not find'. It does not say whether the answer was right: "
-     "a low number can mean people ask about things that aren't in their documents, or that search misses them.")
-stat("Median answer", "histogram_quantile(0.5, sum by (le) (increase(doclens_answer_seconds_bucket[$__range])))", "s", decimals=1, width=3)
-stat("Errors", 'round(sum(increase(doclens_questions_total{result="error"}[$__range])) + sum(increase(doclens_uploads_total{result="failed"}[$__range])))', color=RED, width=3)
-stat("Up", 'up{job="doclens"}', "none", GREEN, "1 = Prometheus can reach the app", width=2)
+     "Share of questions that got an answer with a page and quote instead of 'could not find'. It does not say whether "
+     "the answer was right: a low number can mean people ask about things that aren't in their documents, or that search misses them.",
+     width=6)
+stat("Median answer time", "histogram_quantile(0.5, sum by (le) (increase(doclens_answer_seconds_bucket[$__range])))", "s", decimals=1, width=6)
+stat("Errors", 'round(sum(increase(doclens_questions_total{result="error"}[$__range])) + sum(increase(doclens_uploads_total{result="failed"}[$__range])))', color=RED, width=6)
+stat("App up", 'up{job="doclens"}', "none", GREEN, "1 = Prometheus can reach the app", width=6)
 
 graph("Questions per hour", [
     ('sum(increase(doclens_questions_total{result="answered"}[1h]))', "Answered", BRASS),
@@ -100,9 +97,7 @@ graph("Sign-ups and sign-ins per hour", [
 ], width=8)
 graph("Users", [
     ("doclens_active_users", "Active now (15 min)", BRASS),
-    ("doclens_daily_active_users", "Active today (24 h)", GREEN),
-    ("doclens_weekly_active_users", "Active this week", GREY),
-    ("doclens_signed_in_users", "Signed in (7 days)", INK),
+    ("doclens_signed_in_users", "Signed in (7 days)", GREEN),
 ], width=8)
 graph("PDFs loaded per hour", [
     ('sum(increase(doclens_uploads_total{result="ok"}[1h]))', "Loaded", BRASS),

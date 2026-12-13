@@ -191,94 +191,6 @@
     },
     {
       "type": "stat",
-      "title": "Active today",
-      "description": "Did something in the app in the last 24 hours",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 16,
-        "y": 0,
-        "w": 4,
-        "h": 4
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "doclens_daily_active_users",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          }
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "decimals": 0,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "#c8a96b"
-          }
-        }
-      },
-      "options": {
-        "colorMode": "value",
-        "graphMode": "area",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      }
-    },
-    {
-      "type": "stat",
-      "title": "Active this week",
-      "description": "Did something in the app in the last 7 days",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 20,
-        "y": 0,
-        "w": 4,
-        "h": 4
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "doclens_weekly_active_users",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          }
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "decimals": 0,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "#c8a96b"
-          }
-        }
-      },
-      "options": {
-        "colorMode": "value",
-        "graphMode": "area",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      }
-    },
-    {
-      "type": "stat",
       "title": "Returning users",
       "description": "Used the app on 2 or more different days. The best single sign that people find it useful.",
       "datasource": {
@@ -286,8 +198,8 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 0,
-        "y": 4,
+        "x": 16,
+        "y": 0,
         "w": 4,
         "h": 4
       },
@@ -330,8 +242,8 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 4,
-        "y": 4,
+        "x": 20,
+        "y": 0,
         "w": 4,
         "h": 4
       },
@@ -367,60 +279,16 @@
     },
     {
       "type": "stat",
-      "title": "Answers",
-      "description": "Questions that got an answer with a page and quote. The rest got 'I could not find this in the document'.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 8,
-        "y": 4,
-        "w": 4,
-        "h": 4
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "round(sum(increase(doclens_questions_total{result=\"answered\"}[$__range])))",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          }
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "decimals": 0,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "#7fa37a"
-          }
-        }
-      },
-      "options": {
-        "colorMode": "value",
-        "graphMode": "area",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      }
-    },
-    {
-      "type": "stat",
       "title": "Found an answer",
-      "description": "Share of questions that got an answer instead of 'could not find'. It does not say whether the answer was right: a low number can mean people ask about things that aren't in their documents, or that search misses them.",
+      "description": "Share of questions that got an answer with a page and quote instead of 'could not find'. It does not say whether the answer was right: a low number can mean people ask about things that aren't in their documents, or that search misses them.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 12,
+        "x": 0,
         "y": 4,
-        "w": 4,
+        "w": 6,
         "h": 4
       },
       "targets": [
@@ -455,16 +323,16 @@
     },
     {
       "type": "stat",
-      "title": "Median answer",
+      "title": "Median answer time",
       "description": "",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 16,
+        "x": 6,
         "y": 4,
-        "w": 3,
+        "w": 6,
         "h": 4
       },
       "targets": [
@@ -506,9 +374,9 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 19,
+        "x": 12,
         "y": 4,
-        "w": 3,
+        "w": 6,
         "h": 4
       },
       "targets": [
@@ -543,16 +411,16 @@
     },
     {
       "type": "stat",
-      "title": "Up",
+      "title": "App up",
       "description": "1 = Prometheus can reach the app",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 22,
+        "x": 18,
         "y": 4,
-        "w": 2,
+        "w": 6,
         "h": 4
       },
       "targets": [
@@ -946,24 +814,6 @@
         },
         {
           "refId": "B",
-          "expr": "doclens_daily_active_users",
-          "legendFormat": "Active today (24 h)",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          }
-        },
-        {
-          "refId": "C",
-          "expr": "doclens_weekly_active_users",
-          "legendFormat": "Active this week",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          }
-        },
-        {
-          "refId": "D",
           "expr": "doclens_signed_in_users",
           "legendFormat": "Signed in (7 days)",
           "datasource": {
@@ -1003,36 +853,6 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Active today (24 h)"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#7fa37a"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Active this week"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#8a8f96"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
               "options": "Signed in (7 days)"
             },
             "properties": [
@@ -1040,7 +860,7 @@
                 "id": "color",
                 "value": {
                   "mode": "fixed",
-                  "fixedColor": "#f3efe6"
+                  "fixedColor": "#7fa37a"
                 }
               }
             ]
