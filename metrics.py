@@ -48,8 +48,9 @@ last_seen: dict[int, float] = {}
 
 
 def seen(user_id: int) -> None:
-    last_seen[user_id] = time.time()
     auth.record_activity(user_id)
+    if not auth.is_test_user(user_id):  # test accounts don't count as current users
+        last_seen[user_id] = time.time()
 
 
 def active_users() -> int:
@@ -71,6 +72,14 @@ class FeedbackCollector:
         for reason, n in counts["reasons"].items():
             reasons.add_metric([reason], n)
         yield reasons
+        # The same for the test accounts of scripts/remote_test.py, kept apart from real people.
+        tests = feedback.counts(tests=True)
+        test_votes = GaugeMetricFamily("doclens_test_feedback_votes",
+                                       "Test answers marked right (up) or wrong (down) by scripts/remote_test.py",
+                                       labels=["vote"])
+        for vote, n in tests["votes"].items():
+            test_votes.add_metric([vote], n)
+        yield test_votes
 
 
 class SystemCollector:

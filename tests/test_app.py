@@ -292,3 +292,36 @@ def test_test_accounts_are_hidden_and_deletable(client):
     assert app.auth.user_count() == before
     assert app.auth.delete_test_accounts() == 2
     assert app.auth.user_count() == before
+
+
+def test_test_ratings_are_kept_apart_and_exported(client, monkeypatch):
+    import io
+    monkeypatch.setattr(app, "generate_answer", lambda q, p: "The deposit is £1,325 [p. 1].")
+    asked = client.post("/api/sample")
+    assert asked.status_code == 200
+    real = client.post("/api/ask", json={"question": "How much is the deposit?"}).json()
+    assert client.post("/api/feedback", json={"answer_id": real["answer_id"], "vote": "up"}).status_code == 200
+    tester = TestClient(app.app)
+    tester.post("/api/signup", json={"email": "doclens-test-0101-01@example.com", "password": "password123"})
+    tester.post("/api/sample")
+    test = tester.post("/api/ask", json={"question": "How much is the rent?"}).json()
+    response = tester.post("/api/feedback", json={"answer_id": test["answer_id"], "vote": "down",
+                                                   "reason": "wrong", "expected": "£1,150 [p. 1]"})
+    assert response.status_code == 200
+    assert app.feedback.counts()["votes"] == {"up": 1, "down": 0}
+    assert app.feedback.counts(tests=True)["votes"] == {"up": 0, "down": 1}
+    out = io.StringIO()
+    assert app.feedback.export(out, tests=True) == 1
+    assert "£1,150 [p. 1]" in out.getvalue() and "doclens-test-0101-01" in out.getvalue()
+    out = io.StringIO()
+    app.feedback.export(out, everything=True)
+    assert "doclens-test" not in out.getvalue()
+
+
+def test_test_accounts_are_not_current_users(client):
+    app.metrics.last_seen.clear()
+    tester = TestClient(app.app)
+    tester.post("/api/signup", json={"email": "doclens-test-0101-02@example.com", "password": "password123"})
+    client.get("/api/me")
+    client.post("/api/sample")
+    assert app.metrics.active_users() == 1

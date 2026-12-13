@@ -345,6 +345,7 @@ class Vote(BaseModel):
     answer_id: int
     vote: str  # up / down
     reason: str | None = None  # for down: wrong / missed / incomplete
+    expected: str | None = None  # optional: what the right answer is (used by scripts/remote_test.py)
 
 
 class Credentials(BaseModel):
@@ -370,7 +371,8 @@ def signup(body: Credentials, request: Request, response: Response):
     if not auth.ALLOW_SIGNUPS:
         raise HTTPException(403, "Sign-ups are closed.")
     user_id = auth.create_user(body.email, body.password)
-    metrics.SIGNUPS.inc()
+    if not auth.is_test_email(body.email.strip()):
+        metrics.SIGNUPS.inc()
     metrics.seen(user_id)
     start_session(response, request, user_id)
     return {"ok": True}
@@ -511,7 +513,7 @@ def give_feedback(body: Vote, user=Depends(auth.current_user)):
         raise HTTPException(400, "Vote up or down.")
     if body.reason is not None and body.reason not in feedback.REASONS:
         raise HTTPException(400, "Unknown reason.")
-    if not feedback.vote(user["id"], body.answer_id, body.vote, body.reason):
+    if not feedback.vote(user["id"], body.answer_id, body.vote, body.reason, body.expected):
         raise HTTPException(404, "Answer not found.")
     metrics.seen(user["id"])
     return {"ok": True}

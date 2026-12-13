@@ -24,13 +24,15 @@ def place(width, height):
 place.y, place.row_height = 0, 0
 
 
-def stat(title, expr, unit="short", color=BRASS, description="", decimals=0, width=4):
+def stat(title, expr, unit="short", color=BRASS, description="", decimals=0, width=4, no_value=None):
+    defaults = {"unit": unit, "decimals": decimals, "color": {"mode": "fixed", "fixedColor": color}}
+    if no_value:
+        defaults["noValue"] = no_value
     panels.append({
         "type": "stat", "title": title, "description": description, "datasource": DS,
         "gridPos": place(width, 4),
         "targets": [{"refId": "A", "expr": expr, "datasource": DS}],
-        "fieldConfig": {"defaults": {"unit": unit, "decimals": decimals,
-                                    "color": {"mode": "fixed", "fixedColor": color}}},
+        "fieldConfig": {"defaults": defaults},
         "options": {"colorMode": "value", "graphMode": "area", "reduceOptions": {"calcs": ["lastNotNull"]}},
     })
 
@@ -59,7 +61,7 @@ ANSWERED = 'doclens_questions_total{result=~"answered|not_found"}'
 FOUND = 'sum(increase(doclens_questions_total{result="answered"}[$__range]))'
 
 # Row 1: is anyone using it?
-stat("Accounts", "doclens_users", description="People who have signed up, ever")
+stat("Accounts", "doclens_users", description="People who have signed up, ever (test accounts left out)")
 stat("New accounts", "round(sum(increase(doclens_signups_total[$__range])))", description="Sign-ups in the selected time range")
 stat("Signed in (7 days)", "doclens_signed_in_users", color=GREEN, description=(
     "People with a sign-in that hasn't expired or been signed out of. Sign-ins last 7 days and "
@@ -82,9 +84,10 @@ stat("App up", 'up{job="doclens"}', "none", GREEN, "1 = Prometheus can reach the
 
 # Row 3: were the answers right? (people's thumbs up/down under each answer)
 VOTES = 'sum(doclens_feedback_votes)'
-stat("Marked correct", f'100 * sum(doclens_feedback_votes{{vote="up"}}) / clamp_min({VOTES}, 1)', "percent", GREEN,
+stat("Marked correct", f'100 * sum(doclens_feedback_votes{{vote="up"}}) / {VOTES} and on() {VOTES} > 0', "percent", GREEN,
      "Of the answers people rated, the share they marked right. Only some people rate, and unhappy people "
-     "rate more often, so read it as a trend, not an exact accuracy. Marked wrong is 100% minus this.", width=4)
+     "rate more often, so read it as a trend, not an exact accuracy. Marked wrong is 100% minus this. "
+     "Test accounts (scripts/remote_test.py) are left out.", width=4, no_value="No ratings yet")
 stat("Answers rated", f"{VOTES}", description="How many answers people marked right or wrong, ever. "
      "Under about 30, the % marked correct can swing a lot.", width=4)
 stat("Share rated", f"100 * {VOTES} / clamp_min(sum(doclens_saved_answers), 1)", "percent",
@@ -105,6 +108,17 @@ panels.append({
     "options": {"orientation": "vertical", "displayMode": "basic", "showUnfilled": True,
                 "reduceOptions": {"calcs": ["lastNotNull"]}},
 })
+
+# Automated test runs (scripts/remote_test.py rates its own answers against the
+# expected ones). Kept apart from what real people said above.
+TEST_VOTES = "sum(doclens_test_feedback_votes)"
+stat("Test accuracy", f'100 * sum(doclens_test_feedback_votes{{vote="up"}}) / {TEST_VOTES} and on() {TEST_VOTES} > 0',
+     "percent", GREEN, "Answers from the automated test (scripts/remote_test.py) that matched the expected "
+     "answer and page. Export them with: python feedback.py --tests", width=8, no_value="No test run yet")
+stat("Test answers checked", TEST_VOTES, description="Answers the automated test has rated, kept until "
+     "you run: python auth.py delete-test-accounts", width=8)
+stat("Test answers wrong", f'sum(doclens_test_feedback_votes{{vote="down"}})', color=RED,
+     description="Each one is saved with the expected answer: python feedback.py --tests", width=8)
 
 graph("Questions per hour", [
     ('sum(increase(doclens_questions_total{result="answered"}[1h]))', "Answered", BRASS),

@@ -14,8 +14,11 @@ you can delete them afterwards on the server with:
 
     python auth.py delete-test-accounts
 
-Each account uses up its questions (QUESTIONS_PER_USER, 15 by default). The
-report is printed and saved to remote-test-report.md.
+Each account uses up its questions (QUESTIONS_PER_USER, 15 by default). Every
+answer is checked strictly (the expected fact and page) and rated in the app
+with thumbs up or down; wrong ones are saved with the expected answer. Grafana
+shows these as Test accuracy, apart from real people's ratings. The report is
+printed and saved to remote-test-report.md (and every answer to .json).
 """
 
 from __future__ import annotations
@@ -93,21 +96,24 @@ def contains(text: str, term: str) -> bool:
     return re.search(rf"(?<![a-z0-9]){re.escape(term.lower())}(?![a-z0-9])", text.lower()) is not None
 
 
-def judge(question: dict, answer: str, pages: list[int]) -> tuple[bool, str]:
-    """Whether an answer passes the question's checks, and why not."""
+def judge(question: dict, answer: str, pages: list[int]) -> tuple[bool, str, str]:
+    """Whether an answer is right, why not, and the app's reason for a thumbs down
+    (wrong / missed / incomplete). Strict: the right fact AND the right page."""
     not_found = not pages or bool(NOT_FOUND_WORDS.search(answer))
     for term in question.get("none", []):
         if contains(answer, term):
-            return False, f"says '{term}'"
+            return False, f"says '{term}'", "wrong"
     if question.get("not_found"):
-        return (True, "") if not_found else (False, "should say it isn't in the document")
+        return (True, "", "") if not_found else (False, "should say it isn't in the document", "wrong")
     if not_found:
-        return (True, "") if question.get("not_found_ok") else (False, "said it couldn't find it")
+        if question.get("not_found_ok"):
+            return True, "", ""
+        return False, "said it couldn't find it", "missed"
     if question.get("any") and not any(contains(answer, t) for t in question["any"]):
-        return False, "expected " + " / ".join(question["any"])
+        return False, "wrong fact", "wrong"
     if question.get("page") and question["page"] not in pages:
-        return False, f"cited p. {pages}, expected p. {question['page']}"
-    return True, ""
+        return False, f"right fact, wrong page (cited p. {', '.join(map(str, pages))})", "incomplete"
+    return True, "", ""
 
 
 def load_document(client: Client, spec: str):
@@ -194,27 +200,51 @@ def run_account(base: str, args, report: Report, run_id: str, number: int, doc_n
         status, body = c.post_json("/api/ask", {"question": question["q"]})
         seconds = time.perf_counter() - started
         asked += 1
+        quotes = []
         if status != 200:
-            ok, why, answer, pages = False, f"error {status}: {body.get('detail', '')}", "", []
+            ok, why, reason, answer, pages = False, f"error {status}: {body.get('detail', '')}", "", "", []
         else:
             answer, pages = body.get("answer", ""), body.get("pages", [])
-            ok, why = judge(question, answer, pages)
-        report.answer({"doc": doc_name, "type": question["type"], "q": question["q"], "ok": ok, "why": why,
-                       "answer": answer, "pages": pages, "seconds": seconds, "account": number})
+            quotes = [f"p. {q['page']}: {q['text']}" for q in body.get("sources", [])]
+            ok, why, reason = judge(question, answer, pages)
+            # Rate the answer in the app, like a person pressing thumbs up or down.
+            # Wrong answers are saved with the expected one, for tuning.
+            expected = question.get("expected", "")
+            if question.get("page") and not question.get("not_found"):
+                expected += f" [p. {question['page']}]"
+            vote = {"answer_id": body.get("answer_id"), "vote": "up" if ok else "down",
+                    "reason": reason or None, "expected": expected}
+            rated, _ = c.post_json("/api/feedback", vote)
+            if rated != 200:
+                report.check(f"{tag} rating an answer works", False, f"got {rated}")
+        row = {"doc": doc_name, "type": question["type"], "q": question["q"], "ok": ok, "why": why,
+               "answer": answer, "pages": pages, "quotes": quotes, "seconds": round(seconds, 2),
+               "account": number, "expected": question.get("expected", ""), "expected_page": question.get("page")}
+        report.answer(row)
+        print("RESULT " + json.dumps(row, ensure_ascii=False), flush=True)
         print(f"  {tag} {'ok  ' if ok else 'MISS'} {seconds:5.1f} s  {question['q'][:60]}", flush=True)
     if asked == allowance:
         status, _ = c.post_json("/api/ask", {"question": "One more?"})
         report.check(f"{tag} question limit ({allowance}) is enforced", status == 429, f"got {status}")
 
 
-def write_report(report: Report, args, base: str, started: float) -> str:
+def cell(text: str, limit: int = 300) -> str:
+    text = str(text).replace("|", "/").replace("\n", " ").strip()
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
+def write_report(report: Report, args, base: str, started: float, documents: dict) -> str:
     lines = [f"# DocLens Lite test report", "",
              f"Server: {base}  ",
-             f"Accounts: {args.accounts}, {args.parallel} at a time. Took {(time.time() - started) / 60:.1f} minutes.", ""]
+             f"Accounts: {args.accounts}, {args.parallel} at a time. Took {(time.time() - started) / 60:.1f} minutes.", "",
+             "Documents:", ""] + [f"- **{name}**: {doc.get('title', doc['load'])}" for name, doc in documents.items()] + [
+             "", "Scoring is strict: an answer is right only if it has the expected fact and cites the expected page. "
+             "Every answer was rated in the app (thumbs up/down); wrong ones are saved with the expected answer "
+             "(export: python feedback.py --tests).", ""]
     failed = [c for c in report.checks if not c[1]]
-    lines += [f"## Sign-up, sign-in and limits: {len(report.checks) - len(failed)}/{len(report.checks)} passed", ""]
-    if failed:
-        lines += ["| Check | Problem |", "|---|---|"] + [f"| {n} | {d} |" for n, _, d in failed] + [""]
+    lines += [f"## Sign-up, sign-in and limits: {len(report.checks) - len(failed)}/{len(report.checks)} passed", "",
+              "| Check | Result |", "|---|---|"]
+    lines += [f"| {cell(n)} | {'pass' if ok else 'FAIL: ' + cell(d)} |" for n, ok, d in report.checks] + [""]
     answers = report.answers
     if answers:
         times = sorted(a["seconds"] for a in answers)
@@ -228,17 +258,26 @@ def write_report(report: Report, args, base: str, started: float) -> str:
             if rows:
                 lines.append(f"| {kind} | {sum(a['ok'] for a in rows)}/{len(rows)} ({100 * sum(a['ok'] for a in rows) // len(rows)}%) |")
         lines += ["", "### Each question (same question, several accounts)", "",
-                  "| Document | Kind | Question | Correct | Avg s | Example of a miss |", "|---|---|---|---|---|---|"]
+                  "| Document | Kind | Question | Expected | Correct | Avg s | Example of a miss |",
+                  "|---|---|---|---|---|---|---|"]
         seen = {}
         for a in answers:
             seen.setdefault((a["doc"], a["type"], a["q"]), []).append(a)
         order = {"valid": 0, "smart": 1, "edge": 2}
         for (doc, kind, q), rows in sorted(seen.items(), key=lambda item: (item[0][0], order.get(item[0][1], 9))):
             miss = next((r for r in rows if not r["ok"]), None)
-            example = f"{miss['why']}: “{miss['answer'][:120]}”" if miss else ""
-            example = example.replace("|", "/").replace("\n", " ")
-            lines.append(f"| {doc} | {kind} | {q} | {sum(r['ok'] for r in rows)}/{len(rows)} | "
+            example = cell(f"{miss['why']}: “{miss['answer']}”", 160) if miss else ""
+            expected = rows[0]["expected"] + (f" (p. {rows[0]['expected_page']})" if rows[0]["expected_page"] else "")
+            lines.append(f"| {doc} | {kind} | {cell(q)} | {cell(expected)} | {sum(r['ok'] for r in rows)}/{len(rows)} | "
                          f"{statistics.mean(r['seconds'] for r in rows):.1f} | {example} |")
+        lines += ["", "### Every answer", "",
+                  "| # | Account | Document | Question | App's answer | Cited | Verdict | Seconds |",
+                  "|---|---|---|---|---|---|---|---|"]
+        for n, a in enumerate(sorted(answers, key=lambda a: (a["account"], a["doc"])), start=1):
+            verdict = "right" if a["ok"] else "WRONG: " + a["why"]
+            cited = ", ".join(f"p. {p}" for p in a["pages"]) or "none"
+            lines.append(f"| {n} | {a['account']:02d} | {a['doc']} | {cell(a['q'])} | {cell(a['answer'])} | {cited} | "
+                         f"{cell(verdict)} | {a['seconds']:.1f} |")
     lines += ["", "Test accounts are doclens-test-…@example.com. Delete them on the server with "
               "`python auth.py delete-test-accounts` (RunPod: `cd /app && DB_PATH=/workspace/doclens/doclens.db "
               "/venv/bin/python auth.py delete-test-accounts`)."]
@@ -271,8 +310,11 @@ def main() -> int:
         for job in jobs:
             job.result()
 
-    text = write_report(report, args, base, started)
+    text = write_report(report, args, base, started, documents)
     Path(args.out).write_text(text)
+    Path(args.out).with_suffix(".json").write_text(json.dumps(
+        {"checks": [{"check": n, "ok": ok, "detail": d} for n, ok, d in report.checks],
+         "answers": report.answers}, indent=1, ensure_ascii=False))
     print("\n" + text)
     print(f"Saved to {args.out}")
     return 1 if any(not ok for _, ok, _ in report.checks) else 0

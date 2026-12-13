@@ -16,7 +16,7 @@
     {
       "type": "stat",
       "title": "Accounts",
-      "description": "People who have signed up, ever",
+      "description": "People who have signed up, ever (test accounts left out)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -456,7 +456,7 @@
     {
       "type": "stat",
       "title": "Marked correct",
-      "description": "Of the answers people rated, the share they marked right. Only some people rate, and unhappy people rate more often, so read it as a trend, not an exact accuracy. Marked wrong is 100% minus this.",
+      "description": "Of the answers people rated, the share they marked right. Only some people rate, and unhappy people rate more often, so read it as a trend, not an exact accuracy. Marked wrong is 100% minus this. Test accounts (scripts/remote_test.py) are left out.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -470,7 +470,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "100 * sum(doclens_feedback_votes{vote=\"up\"}) / clamp_min(sum(doclens_feedback_votes), 1)",
+          "expr": "100 * sum(doclens_feedback_votes{vote=\"up\"}) / sum(doclens_feedback_votes) and on() sum(doclens_feedback_votes) > 0",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -484,7 +484,8 @@
           "color": {
             "mode": "fixed",
             "fixedColor": "#7fa37a"
-          }
+          },
+          "noValue": "No ratings yet"
         }
       },
       "options": {
@@ -684,6 +685,139 @@
       }
     },
     {
+      "type": "stat",
+      "title": "Test accuracy",
+      "description": "Answers from the automated test (scripts/remote_test.py) that matched the expected answer and page. Export them with: python feedback.py --tests",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 8,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * sum(doclens_test_feedback_votes{vote=\"up\"}) / sum(doclens_test_feedback_votes) and on() sum(doclens_test_feedback_votes) > 0",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#7fa37a"
+          },
+          "noValue": "No test run yet"
+        }
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Test answers checked",
+      "description": "Answers the automated test has rated, kept until you run: python auth.py delete-test-accounts",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 12,
+        "w": 8,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(doclens_test_feedback_votes)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#c8a96b"
+          }
+        }
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Test answers wrong",
+      "description": "Each one is saved with the expected answer: python feedback.py --tests",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 12,
+        "w": 8,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(doclens_test_feedback_votes{vote=\"down\"})",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#d0664f"
+          }
+        }
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
       "type": "timeseries",
       "title": "Questions per hour",
       "datasource": {
@@ -692,7 +826,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 12,
+        "y": 16,
         "w": 12,
         "h": 8
       },
@@ -828,7 +962,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 12,
+        "y": 16,
         "w": 12,
         "h": 8
       },
@@ -916,7 +1050,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 20,
+        "y": 24,
         "w": 8,
         "h": 8
       },
@@ -1028,7 +1162,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 20,
+        "y": 24,
         "w": 8,
         "h": 8
       },
@@ -1116,7 +1250,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 20,
+        "y": 24,
         "w": 8,
         "h": 8
       },
@@ -1204,7 +1338,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 28,
+        "y": 32,
         "w": 12,
         "h": 8
       },
@@ -1294,7 +1428,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 28,
+        "y": 32,
         "w": 12,
         "h": 8
       },

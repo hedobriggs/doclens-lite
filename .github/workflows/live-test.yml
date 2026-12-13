@@ -36,4 +36,4 @@ jobs:
         if: always()
         with:
           name: remote-test-report
-          path: remote-test-report.md
+          path: remote-test-report.*

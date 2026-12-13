@@ -26,6 +26,21 @@ TEST_EMAIL_PATTERN = "doclens-test-%@example.com"
 REAL_USERS = f"user_id NOT IN (SELECT id FROM users WHERE email LIKE '{TEST_EMAIL_PATTERN}')"
 
 
+def is_test_email(email: str) -> bool:
+    return email.lower().startswith("doclens-test-") and email.lower().endswith("@example.com")
+
+
+_test_user_ids: dict[int, bool] = {}
+
+
+def is_test_user(user_id: int) -> bool:
+    if user_id not in _test_user_ids:
+        with db() as conn:
+            row = conn.execute("SELECT email FROM users WHERE id = ?", (user_id,)).fetchone()
+        _test_user_ids[user_id] = bool(row) and is_test_email(row["email"])
+    return _test_user_ids[user_id]
+
+
 def db() -> sqlite3.Connection:
     os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
@@ -200,6 +215,7 @@ def delete_test_accounts() -> int:
             if exists:
                 conn.executemany(f"DELETE FROM {table} WHERE user_id = ?", [(i,) for i in ids])
         conn.executemany("DELETE FROM users WHERE id = ?", [(i,) for i in ids])
+    _test_user_ids.clear()
     return len(ids)
 
 
