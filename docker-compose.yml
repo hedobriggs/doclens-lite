@@ -3,6 +3,10 @@
 # Grafana: http://localhost:3000  (user admin, password from GRAFANA_PASSWORD, default "doclens")
 # Prometheus: http://localhost:9090 (only reachable from this computer)
 # On a Mac with the Ollama app installed, use bash mac.sh start instead (see README).
+# One name for every copy of this folder, so a downloaded copy and the copy the
+# Mac deploy job uses share the same containers, accounts and charts.
+name: doclens-lite
+
 services:
   ollama:
     image: ollama/ollama:latest

@@ -59,6 +59,33 @@ It checks that Docker and Ollama are running, downloads `llama3.2` and `nomic-em
 
 On a Mac, the CPU and memory panels in Grafana show Docker's small Linux machine, not the whole Mac, and the GPU panels stay empty.
 
+### Redeploy on your Mac on every push
+
+[`.github/workflows/mac-deploy.yml`](.github/workflows/mac-deploy.yml) restarts the Mac version with the newest code whenever something is pushed to `main`. It runs on a **self-hosted runner**, a small program from GitHub that sits on your Mac and waits for jobs. It's free. It only works while the Mac is on and awake; if it's asleep, the job waits and runs when it wakes (GitHub gives up after a day).
+
+It only runs for pushes to `main` and the **Run workflow** button, never for pull requests, so if the repo is public, code from someone else's fork can't run on your Mac. Only people who can push to `main` can make it run something.
+
+**One-time setup** (about 10 minutes):
+
+1. On GitHub, open the repo, then **Settings → Actions → Runners → New self-hosted runner**, and pick **macOS** and **x64** (or **ARM64** on Apple Silicon).
+2. Open Terminal and go to your home folder first:
+   ```bash
+   cd ~
+   ```
+3. Copy and paste the commands from the GitHub page one at a time, under **Download** and then **Configure**. When `./config.sh` asks questions, press Enter to accept each default, **except** for *"Enter any additional labels"*: type `doclens-mac` there.
+4. Don't run `./run.sh`. Instead, make the runner start by itself whenever you log in:
+   ```bash
+   cd ~/actions-runner
+   ./svc.sh install
+   ./svc.sh start
+   ```
+5. Back on the GitHub page, the runner should show as **Idle** (green).
+6. Test it: open the repo's **Actions** tab, click **Deploy to my Mac**, then **Run workflow**. When it goes green, open http://localhost:8000.
+
+Docker Desktop has to be open for a deploy to work. In Docker Desktop's settings, tick **Start Docker Desktop when you sign in** so you don't have to remember. The deployed copy lives in `~/actions-runner/_work/doclens-lite/doclens-lite`, and it shares its accounts and charts with any other copy you start with `bash mac.sh start`.
+
+To stop the automatic deploys: `cd ~/actions-runner && ./svc.sh stop`. To remove the runner completely: `./svc.sh uninstall`, then remove it on the GitHub Runners page.
+
 <details>
 <summary>Run it without Docker</summary>
 
@@ -173,6 +200,7 @@ monitoring/                    Prometheus config, Grafana data source and dashbo
 docker-compose.yml             Ollama + models + app + Prometheus + Grafana
 docker-compose.mac.yml         Mac version: uses the Ollama app, smaller memory limits
 mac.sh                         start, stop and check the Mac version
+.github/workflows/             tests, the RunPod image, screenshots and the Mac deploy
 runpod/                        one image with everything inside, for RunPod
 tests/                         tests that run without Ollama
 scripts/                       sample PDF, dashboard, screenshots and the image check
@@ -205,6 +233,7 @@ GitHub Actions also:
 
 - **Tests** on every push.
 - **Publish image**: builds the RunPod image, starts it, signs up three users, asks real questions, checks the numbers reached Prometheus and that Grafana and Prometheus refuse visitors without the password, and only then pushes the image.
+- **Deploy to my Mac**: on every push to `main`, restarts the Mac version on your own Mac through a self-hosted runner (see above).
 - **Demo screenshot**: runs the real model on a GitHub runner, asks the sample question in a browser and commits the screenshot and GIF above.
 
 ## Limits

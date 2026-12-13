@@ -51,6 +51,10 @@ case "${1:-start}" in
 
     echo "Waiting for the app..."
     for i in $(seq 1 60); do curl -s http://localhost:8000/ > /dev/null && break; sleep 2; done
+    if ! curl -s http://localhost:8000/ > /dev/null; then
+      echo "The app didn't start. See what went wrong with: bash mac.sh logs"
+      exit 1
+    fi
     echo
     echo "Ready:"
     echo "  App:        http://localhost:8000"
