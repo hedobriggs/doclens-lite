@@ -20,6 +20,12 @@ SESSION_COOKIE = "doclens_session"
 SESSION_DAYS = 7
 
 
+# Accounts made by scripts/remote_test.py. They are left out of the dashboard's
+# user numbers and can be removed with:  python auth.py delete-test-accounts
+TEST_EMAIL_PATTERN = "doclens-test-%@example.com"
+REAL_USERS = f"user_id NOT IN (SELECT id FROM users WHERE email LIKE '{TEST_EMAIL_PATTERN}')"
+
+
 def db() -> sqlite3.Connection:
     os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
@@ -130,7 +136,7 @@ def count_question(user_id: int) -> None:
 
 def user_count() -> int:
     with db() as conn:
-        return conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        return conn.execute("SELECT COUNT(*) FROM users WHERE email NOT LIKE ?", (TEST_EMAIL_PATTERN,)).fetchone()[0]
 
 
 def record_activity(user_id: int) -> None:
@@ -147,7 +153,8 @@ def active_since(seconds: float) -> int:
     """People who used the app in the last `seconds`."""
     with db() as conn:
         return conn.execute(
-            "SELECT COUNT(DISTINCT user_id) FROM activity WHERE last_at > ?", (time.time() - seconds,)
+            f"SELECT COUNT(DISTINCT user_id) FROM activity WHERE last_at > ? AND {REAL_USERS}",
+            (time.time() - seconds,)
         ).fetchone()[0]
 
 
@@ -155,7 +162,8 @@ def returning_count() -> int:
     """People who came back: used the app on two or more different days."""
     with db() as conn:
         return conn.execute(
-            "SELECT COUNT(*) FROM (SELECT user_id FROM activity GROUP BY user_id HAVING COUNT(*) >= 2)"
+            f"SELECT COUNT(*) FROM (SELECT user_id FROM activity WHERE {REAL_USERS} "
+            "GROUP BY user_id HAVING COUNT(*) >= 2)"
         ).fetchone()[0]
 
 
@@ -164,7 +172,7 @@ def signed_in_count() -> int:
     oldest = time.time() - SESSION_DAYS * 86400
     with db() as conn:
         return conn.execute(
-            "SELECT COUNT(DISTINCT user_id) FROM sessions WHERE created_at > ?", (oldest,)
+            f"SELECT COUNT(DISTINCT user_id) FROM sessions WHERE created_at > ? AND {REAL_USERS}", (oldest,)
         ).fetchone()[0]
 
 
@@ -183,6 +191,18 @@ def reset_password(email: str) -> str | None:
     return password
 
 
+def delete_test_accounts() -> int:
+    """Removes the accounts made by scripts/remote_test.py, with their answers."""
+    with db() as conn:
+        ids = [r[0] for r in conn.execute("SELECT id FROM users WHERE email LIKE ?", (TEST_EMAIL_PATTERN,))]
+        for table in ("sessions", "activity", "answers"):
+            exists = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
+            if exists:
+                conn.executemany(f"DELETE FROM {table} WHERE user_id = ?", [(i,) for i in ids])
+        conn.executemany("DELETE FROM users WHERE id = ?", [(i,) for i in ids])
+    return len(ids)
+
+
 if __name__ == "__main__":
     # For whoever runs the demo:  python auth.py reset-password someone@example.com
     import sys
@@ -193,5 +213,7 @@ if __name__ == "__main__":
             sys.exit(f"No account for {sys.argv[2]}")
         print(f"New password for {sys.argv[2].strip().lower()}: {new_password}")
         print("Give it to them; they can sign in with it straight away.")
+    elif sys.argv[1:] == ["delete-test-accounts"]:
+        print(f"Deleted {delete_test_accounts()} test accounts.")
     else:
-        sys.exit("Usage: python auth.py reset-password <email>")
+        sys.exit("Usage: python auth.py reset-password <email>  |  python auth.py delete-test-accounts")

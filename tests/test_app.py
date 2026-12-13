@@ -282,3 +282,13 @@ def test_citation_moves_to_the_specific_line():
 def test_dated_line_wins_a_tie():
     passage = "Supported by an MSc in Cybersecurity.\nMSc Cybersecurity, University of Wolverhampton, 2024"
     assert app.best_quote(passage, "They hold an MSc in Cybersecurity.", "What master's degree?").endswith("2024")
+
+
+def test_test_accounts_are_hidden_and_deletable(client):
+    app.auth.create_user("doclens-test-0101-01@example.com", "password123")
+    before = app.auth.user_count()
+    assert before >= 1  # the signed-in fixture user counts
+    app.auth.create_user("doclens-test-0101-02@example.com", "password123")
+    assert app.auth.user_count() == before
+    assert app.auth.delete_test_accounts() == 2
+    assert app.auth.user_count() == before

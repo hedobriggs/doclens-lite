@@ -1,0 +1,39 @@
+name: Test a live server
+# Actions tab -> "Test a live server" -> Run workflow, paste the app's address
+# (for example https://abc123-8000.proxy.runpod.net). The report shows on the
+# run's summary page.
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "App address (RunPod port 8000 link)"
+        required: true
+      accounts:
+        description: "Test accounts"
+        default: "10"
+      parallel:
+        description: "Accounts asking at the same time"
+        default: "5"
+jobs:
+  live-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Run the tests
+        env:
+          URL: ${{ inputs.url }}
+          ACCOUNTS: ${{ inputs.accounts }}
+          PARALLEL: ${{ inputs.parallel }}
+        run: python scripts/remote_test.py "$URL" --accounts "$ACCOUNTS" --parallel "$PARALLEL"
+      - name: Show the report
+        if: always()
+        run: cat remote-test-report.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: remote-test-report
+          path: remote-test-report.md

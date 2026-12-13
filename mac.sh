@@ -8,6 +8,7 @@
 #   bash mac.sh status         show what is running
 #   bash mac.sh reset-questions [email]   give everyone (or one account) their questions back
 #   bash mac.sh reset-password <email>    give an account a new password (printed for you)
+#   bash mac.sh delete-test-accounts      remove the accounts made by scripts/remote_test.py
 # --lan and --local are remembered, so a plain "bash mac.sh start" (and the
 # automatic deploy) keeps whichever you chose last.
 # To change the Grafana/Prometheus password: GRAFANA_PASSWORD=... bash mac.sh start
@@ -160,6 +161,10 @@ case "$ACTION" in
     if [ -z "${2:-}" ]; then echo "Usage: bash mac.sh reset-password someone@example.com"; exit 1; fi
     $COMPOSE exec -T app python auth.py reset-password "$2"
     ;;
+  delete-test-accounts)
+    need_docker
+    $COMPOSE exec -T app python auth.py delete-test-accounts
+    ;;
   reset-questions)
     need_docker
     $COMPOSE exec -T -e EMAIL="${2:-}" app python -c '
@@ -174,7 +179,7 @@ print(f"Gave {n} account(s) their questions back.")
 '
     ;;
   *)
-    echo "Usage: bash mac.sh start [--lan | --local] | stop | logs | status | reset-questions [email] | reset-password <email>"
+    echo "Usage: bash mac.sh start [--lan | --local] | stop | logs | status | reset-questions [email] | reset-password <email> | delete-test-accounts"
     exit 1
     ;;
 esac
