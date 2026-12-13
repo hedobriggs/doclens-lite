@@ -3,6 +3,8 @@ name: Test a live server
 # (for example https://abc123-8000.proxy.runpod.net). The report shows on the
 # run's summary page.
 on:
+  push:
+    branches: [live-test-run]
   workflow_dispatch:
     inputs:
       url:
@@ -25,9 +27,9 @@ jobs:
           python-version: "3.13"
       - name: Run the tests
         env:
-          URL: ${{ inputs.url }}
-          ACCOUNTS: ${{ inputs.accounts }}
-          PARALLEL: ${{ inputs.parallel }}
+          URL: ${{ inputs.url || 'https://bs0wpwhjwcadbp-8000.proxy.runpod.net' }}
+          ACCOUNTS: ${{ inputs.accounts || '10' }}
+          PARALLEL: ${{ inputs.parallel || '5' }}
         run: python scripts/remote_test.py "$URL" --accounts "$ACCOUNTS" --parallel "$PARALLEL"
       - name: Show the report
         if: always()
