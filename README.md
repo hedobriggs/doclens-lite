@@ -286,6 +286,25 @@ GitHub Actions also:
 - **Publish image**: builds the RunPod image, starts it, signs up three users, asks real questions, checks the numbers reached Prometheus and that Grafana and Prometheus refuse visitors without the password, and only then pushes the image.
 - **Deploy to my Mac**: on every push to `main`, restarts the Mac version on your own Mac through a self-hosted runner (see above).
 - **Demo screenshot**: runs the real model on a GitHub runner, asks the sample question in a browser and commits the screenshot and GIF above.
+- **Test a live server**: tests a running copy, for example your RunPod pod (see below).
+
+### Test a running server
+
+`scripts/remote_test.py` uses a running DocLens Lite the way real users would:
+
+- It checks sign-up and sign-in, including what must be refused: bad emails, short passwords, signing up twice, wrong passwords, non-PDF and broken uploads, empty questions, and rating someone else's answer.
+- It then makes 10 test accounts and runs 5 of them at the same time. Each account loads the sample tenancy agreement or an invented staff handbook (`tests/remote/`) and asks 15 questions: 5 plain ones, 5 that need some thinking and 5 edge cases (not in the document, false premises, nonsense, prompt injection).
+- Last, it checks that the question limit is enforced.
+
+The report scores each question across accounts and gives answer times under load.
+
+The easiest way to run it is **Actions → Test a live server → Run workflow**, with your app's address (the RunPod port 8000 link). The report appears on the run's page. Or, from a computer with Python 3:
+
+```bash
+python3 scripts/remote_test.py https://abc123-8000.proxy.runpod.net --accounts 10 --parallel 5
+```
+
+Test accounts are named `doclens-test-…@example.com`, and Grafana's user numbers leave them out. Each one uses its whole question allowance. Delete them afterwards: on the Mac with `bash mac.sh delete-test-accounts`, or in the RunPod web terminal with `cd /app && DB_PATH=/workspace/doclens/doclens.db /venv/bin/python auth.py delete-test-accounts`. To use your own questions, copy `tests/remote/questions.json` and pass `--questions my-questions.json`. Keep a personal document such as a CV out of the repo.
 
 ## Limits
 

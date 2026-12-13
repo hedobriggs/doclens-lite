@@ -69,10 +69,12 @@ def vote(user_id: int, answer_id: int, value: str, reason: str | None) -> bool:
 def counts() -> dict:
     """Totals for the dashboard: votes, and thumbs-down reasons."""
     with auth.db() as conn:
-        votes = dict(conn.execute("SELECT vote, COUNT(*) FROM answers WHERE vote IS NOT NULL GROUP BY vote").fetchall())
+        real = auth.REAL_USERS  # leave out scripts/remote_test.py's accounts
+        votes = dict(conn.execute(
+            f"SELECT vote, COUNT(*) FROM answers WHERE vote IS NOT NULL AND {real} GROUP BY vote").fetchall())
         reasons = dict(conn.execute(
-            "SELECT COALESCE(reason, 'none'), COUNT(*) FROM answers WHERE vote = 'down' GROUP BY 1").fetchall())
-        answers = conn.execute("SELECT COUNT(*) FROM answers").fetchone()[0]
+            f"SELECT COALESCE(reason, 'none'), COUNT(*) FROM answers WHERE vote = 'down' AND {real} GROUP BY 1").fetchall())
+        answers = conn.execute(f"SELECT COUNT(*) FROM answers WHERE {real}").fetchone()[0]
     return {
         "answers": answers,
         "votes": {v: votes.get(v, 0) for v in VOTES},
