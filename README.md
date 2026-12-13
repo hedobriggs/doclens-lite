@@ -195,6 +195,9 @@ flowchart LR
 |---|---|
 | `doclens_users` | Accounts created so far |
 | `doclens_active_users` | People who used the app in the last 15 minutes |
+| `doclens_daily_active_users`, `doclens_weekly_active_users` | People who used it in the last 24 hours / 7 days |
+| `doclens_returning_users` | People who used it on 2 or more different days |
+| `doclens_signed_in_users` | People with a sign-in that hasn't expired (sign-ins last 7 days) |
 | `doclens_signups_total`, `doclens_logins_total{result}` | Sign-ups, sign-ins and failed sign-ins |
 | `doclens_questions_total{result}` | Questions: `answered`, `not_found`, `limit`, `error` |
 | `doclens_answer_seconds` | How long answers take (histogram, so median and slowest 5%) |
