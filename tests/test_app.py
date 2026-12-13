@@ -124,3 +124,20 @@ def test_chunks_overlap_and_keep_page_numbers():
     chunks = app.split_into_chunks(["a" * 1500, "short page"])
     assert [c.page for c in chunks] == [1, 1, 1, 2]
     assert all(len(c.text) <= app.CHUNK_SIZE for c in chunks)
+
+
+def test_short_document_is_read_whole_and_long_one_is_searched(client, monkeypatch):
+    seen = {}
+
+    def fake_llm(question, passages):
+        seen["pages"] = [p.page for p in passages]
+        return app.NOT_FOUND
+
+    monkeypatch.setattr(app, "generate_answer", fake_llm)
+    client.post("/api/sample")
+    client.post("/api/ask", json={"question": "What was the first thing agreed?"})
+    assert seen["pages"] == [1, 2, 3]  # every page, once
+
+    monkeypatch.setattr(app, "WHOLE_DOCUMENT_CHARS", 100)
+    client.post("/api/ask", json={"question": "What was the first thing agreed?"})
+    assert len(seen["pages"]) == app.TOP_K

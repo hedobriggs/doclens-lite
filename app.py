@@ -4,7 +4,8 @@ The whole pipeline lives in this file:
   1. read    - pull the text out of every PDF page
   2. chunk   - split each page into small overlapping passages
   3. embed   - turn each passage into a vector with a local Ollama model
-  4. search  - find the passages closest to the question
+  4. search  - find the passages closest to the question (short documents
+               are given to the LLM whole, page by page, instead)
   5. answer  - ask a local LLM to answer from those passages only, citing pages
 
 Accounts live in auth.py and Prometheus metrics in metrics.py.
@@ -33,6 +34,10 @@ EMBED_MODEL = os.getenv("EMBED_MODEL", "nomic-embed-text")
 CHUNK_SIZE = 700  # characters per passage
 CHUNK_OVERLAP = 150  # characters shared by neighbouring passages
 TOP_K = 4  # passages given to the LLM
+# Documents up to this many characters (about 2-3 pages) are sent whole, so
+# questions that need the whole picture ("the first job", "the latest date")
+# aren't answered from a few passages that happened to match.
+WHOLE_DOCUMENT_CHARS = int(os.getenv("WHOLE_DOCUMENT_CHARS", "8000"))
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "10"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 SAMPLE_PDF = os.path.join(HERE, "samples", "tenancy-agreement.pdf")
@@ -43,6 +48,8 @@ Each passage starts with its page number.
 Rules:
 - Answer in one to three plain sentences.
 - After each fact, cite its page like [p. 2].
+- For questions about the first, earliest, last, latest or most recent item,
+  compare the dates in the passages. Do not go by the order the items are listed.
 - If the passages do not contain the answer, reply exactly: {not_found}
 
 Passages:
@@ -61,8 +68,8 @@ class Chunk:
 class Document:
     """The PDF a user has loaded, kept in memory."""
 
-    def __init__(self, name: str, chunks: list[Chunk], vectors: np.ndarray) -> None:
-        self.name, self.chunks, self.vectors = name, chunks, vectors
+    def __init__(self, name: str, pages: list[str], chunks: list[Chunk], vectors: np.ndarray) -> None:
+        self.name, self.pages, self.chunks, self.vectors = name, pages, chunks, vectors
 
 
 documents: dict[int, Document] = {}  # user id -> their current PDF
@@ -115,6 +122,13 @@ def search(doc: Document, question: str, k: int = TOP_K) -> list[Chunk]:
     scores = doc.vectors @ embed([question])[0]  # cosine similarity
     best = np.argsort(scores)[::-1][:k]
     return [doc.chunks[i] for i in sorted(best)]  # keep reading order
+
+
+def passages_for(doc: Document, question: str) -> list[Chunk]:
+    """The whole document when it is short, otherwise the closest passages."""
+    if sum(len(page) for page in doc.pages) <= WHOLE_DOCUMENT_CHARS:
+        return [Chunk(page=n, text=text) for n, text in enumerate(doc.pages, start=1) if text]
+    return search(doc, question)
 
 
 # 5. answer -------------------------------------------------------------------
@@ -233,7 +247,7 @@ def load_pdf(user_id: int, name: str, pdf_bytes: bytes) -> dict:
     except httpx.HTTPError:
         metrics.UPLOADS.labels("failed").inc()
         raise HTTPException(502, "The model is not reachable. Is Ollama running?")
-    documents[user_id] = Document(name, chunks, vectors)
+    documents[user_id] = Document(name, pages, chunks, vectors)
     metrics.UPLOADS.labels("ok").inc()
     metrics.seen(user_id)
     return {"name": name, "pages": len(pages), "passages": len(chunks)}
@@ -270,7 +284,7 @@ def ask(body: Question, user=Depends(auth.current_user)):
 
     started = time.perf_counter()
     try:
-        passages = search(doc, question)
+        passages = passages_for(doc, question)
         answer = generate_answer(question, passages)
     except httpx.HTTPError:
         metrics.QUESTIONS.labels("error").inc()
