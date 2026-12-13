@@ -31,6 +31,10 @@ ANSWER_SECONDS = Histogram(
 )
 USERS = Gauge("doclens_users", "Accounts in the database")
 ACTIVE_USERS = Gauge("doclens_active_users", "Users active in the last 15 minutes")
+SIGNED_IN = Gauge("doclens_signed_in_users", "Users with an unexpired sign-in (sessions last 7 days)")
+DAILY_ACTIVE = Gauge("doclens_daily_active_users", "Users active in the last 24 hours")
+WEEKLY_ACTIVE = Gauge("doclens_weekly_active_users", "Users active in the last 7 days")
+RETURNING = Gauge("doclens_returning_users", "Users who used the app on 2 or more different days")
 
 # Create every label up front so dashboards show 0 instead of "no data".
 for result in ("ok", "failed"):
@@ -44,6 +48,7 @@ last_seen: dict[int, float] = {}
 
 def seen(user_id: int) -> None:
     last_seen[user_id] = time.time()
+    auth.record_activity(user_id)
 
 
 def active_users() -> int:
@@ -86,6 +91,10 @@ class SystemCollector:
 def start() -> None:
     USERS.set_function(auth.user_count)
     ACTIVE_USERS.set_function(active_users)
+    SIGNED_IN.set_function(auth.signed_in_count)
+    DAILY_ACTIVE.set_function(lambda: auth.active_since(86400))
+    WEEKLY_ACTIVE.set_function(lambda: auth.active_since(7 * 86400))
+    RETURNING.set_function(auth.returning_count)
     if METRICS_PORT:
         REGISTRY.register(SystemCollector())
         start_http_server(METRICS_PORT)

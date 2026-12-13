@@ -24,10 +24,10 @@ def place(width, height):
 place.y, place.row_height = 0, 0
 
 
-def stat(title, expr, unit="short", color=BRASS, description="", decimals=0):
+def stat(title, expr, unit="short", color=BRASS, description="", decimals=0, width=4):
     panels.append({
         "type": "stat", "title": title, "description": description, "datasource": DS,
-        "gridPos": place(4, 4),
+        "gridPos": place(width, 4),
         "targets": [{"refId": "A", "expr": expr, "datasource": DS}],
         "fieldConfig": {"defaults": {"unit": unit, "decimals": decimals,
                                     "color": {"mode": "fixed", "fixedColor": color}}},
@@ -56,12 +56,29 @@ def graph(title, targets, unit="short", width=12, bars=False, max_value=None, no
 
 ANSWERED = 'doclens_questions_total{result=~"answered|not_found"}'
 
-stat("Accounts", "doclens_users", description="People who have signed up")
-stat("Active now", "doclens_active_users", description="Used the app in the last 15 minutes")
-stat("Questions", f"round(sum(increase({ANSWERED}[$__range])))", description="Answered in the selected time range")
-stat("Median answer time", "histogram_quantile(0.5, sum by (le) (increase(doclens_answer_seconds_bucket[$__range])))", "s", decimals=1)
-stat("Errors", 'round(sum(increase(doclens_questions_total{result="error"}[$__range])) + sum(increase(doclens_uploads_total{result="failed"}[$__range])))', color=RED)
-stat("App up", 'up{job="doclens"}', "none", GREEN, "1 = Prometheus can reach the app")
+FOUND = 'sum(increase(doclens_questions_total{result="answered"}[$__range]))'
+
+# Row 1: is anyone using it?
+stat("Accounts", "doclens_users", description="People who have signed up, ever")
+stat("New accounts", "round(sum(increase(doclens_signups_total[$__range])))", description="Sign-ups in the selected time range")
+stat("Signed in (7 days)", "doclens_signed_in_users", color=GREEN, description=(
+    "People with a sign-in that hasn't expired or been signed out of. Sign-ins last 7 days and "
+    "most people never click Sign out, so this means 'signed in this week', not 'on the site now'. "
+    "For right now, see Active now."))
+stat("Active now", "doclens_active_users", description="Did something in the app in the last 15 minutes")
+stat("Returning users", "doclens_returning_users", color=GREEN,
+     description="Used the app on 2 or more different days. The best single sign that people find it useful.")
+stat("Questions", f"round(sum(increase({ANSWERED}[$__range])))",
+     description="Questions the model worked on in the selected time range (not counting ones refused by the limit or errors)")
+
+# Row 2: do they get answers, and is it healthy?
+stat("Found an answer", f"100 * {FOUND} / clamp_min(sum(increase({ANSWERED}[$__range])), 1)", "percent", GREEN,
+     "Share of questions that got an answer with a page and quote instead of 'could not find'. It does not say whether "
+     "the answer was right: a low number can mean people ask about things that aren't in their documents, or that search misses them.",
+     width=6)
+stat("Median answer time", "histogram_quantile(0.5, sum by (le) (increase(doclens_answer_seconds_bucket[$__range])))", "s", decimals=1, width=6)
+stat("Errors", 'round(sum(increase(doclens_questions_total{result="error"}[$__range])) + sum(increase(doclens_uploads_total{result="failed"}[$__range])))', color=RED, width=6)
+stat("App up", 'up{job="doclens"}', "none", GREEN, "1 = Prometheus can reach the app", width=6)
 
 graph("Questions per hour", [
     ('sum(increase(doclens_questions_total{result="answered"}[1h]))', "Answered", BRASS),
@@ -78,7 +95,10 @@ graph("Sign-ups and sign-ins per hour", [
     ('sum(increase(doclens_logins_total{result="ok"}[1h]))', "Sign-ins", GREEN),
     ('sum(increase(doclens_logins_total{result="failed"}[1h]))', "Failed sign-ins", RED),
 ], width=8)
-graph("Active users", [("doclens_active_users", "Active (15 min)", BRASS)], width=8)
+graph("Users", [
+    ("doclens_active_users", "Active now (15 min)", BRASS),
+    ("doclens_signed_in_users", "Signed in (7 days)", GREEN),
+], width=8)
 graph("PDFs loaded per hour", [
     ('sum(increase(doclens_uploads_total{result="ok"}[1h]))', "Loaded", BRASS),
     ('sum(increase(doclens_uploads_total{result="failed"}[1h]))', "Failed", RED),

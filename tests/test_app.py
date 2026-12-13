@@ -92,6 +92,11 @@ def test_metrics_count_questions(client, monkeypatch):
     after = REGISTRY.get_sample_value("doclens_questions_total", {"result": "not_found"})
     assert after == before + 1
     assert REGISTRY.get_sample_value("doclens_users") == 1
+    assert REGISTRY.get_sample_value("doclens_signed_in_users") == 1
+    assert REGISTRY.get_sample_value("doclens_daily_active_users") == 1
+    assert REGISTRY.get_sample_value("doclens_returning_users") == 0
+    client.post("/api/logout")
+    assert REGISTRY.get_sample_value("doclens_signed_in_users") == 0
 
 
 def test_sample_answer_cites_its_page(client, monkeypatch):
@@ -155,3 +160,12 @@ def test_answer_without_citation_still_gets_a_source(client, monkeypatch):
     data = client.post("/api/ask", json={"question": "Can I keep a cat?"}).json()
     assert data["pages"] == [2]
     assert "written permission" in data["sources"][0]["text"]
+
+
+def test_returning_users_need_two_different_days(client):
+    user_id = app.auth.check_login("sam@example.com", "correct horse")
+    assert app.auth.returning_count() == 0
+    with app.auth.db() as conn:
+        conn.execute("INSERT INTO activity (user_id, day, last_at) VALUES (?, '2020-01-01', 0)", (user_id,))
+    assert app.auth.returning_count() == 1
+    assert app.auth.active_since(86400) == 1  # the old day doesn't count as today

@@ -43,6 +43,14 @@ def init_db() -> None:
                 user_id INTEGER NOT NULL REFERENCES users(id),
                 created_at REAL NOT NULL
             );
+            -- One row per user per day they used the app (UTC), for the
+            -- daily/weekly active and returning-user numbers. Survives restarts.
+            CREATE TABLE IF NOT EXISTS activity (
+                user_id INTEGER NOT NULL REFERENCES users(id),
+                day TEXT NOT NULL,
+                last_at REAL NOT NULL,
+                PRIMARY KEY (user_id, day)
+            );
             """
         )
 
@@ -123,3 +131,38 @@ def count_question(user_id: int) -> None:
 def user_count() -> int:
     with db() as conn:
         return conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+
+
+def record_activity(user_id: int) -> None:
+    now = time.time()
+    with db() as conn:
+        conn.execute(
+            """INSERT INTO activity (user_id, day, last_at) VALUES (?, ?, ?)
+               ON CONFLICT (user_id, day) DO UPDATE SET last_at = excluded.last_at""",
+            (user_id, time.strftime("%Y-%m-%d", time.gmtime(now)), now),
+        )
+
+
+def active_since(seconds: float) -> int:
+    """People who used the app in the last `seconds`."""
+    with db() as conn:
+        return conn.execute(
+            "SELECT COUNT(DISTINCT user_id) FROM activity WHERE last_at > ?", (time.time() - seconds,)
+        ).fetchone()[0]
+
+
+def returning_count() -> int:
+    """People who came back: used the app on two or more different days."""
+    with db() as conn:
+        return conn.execute(
+            "SELECT COUNT(*) FROM (SELECT user_id FROM activity GROUP BY user_id HAVING COUNT(*) >= 2)"
+        ).fetchone()[0]
+
+
+def signed_in_count() -> int:
+    """People with a sign-in that hasn't expired or been signed out of."""
+    oldest = time.time() - SESSION_DAYS * 86400
+    with db() as conn:
+        return conn.execute(
+            "SELECT COUNT(DISTINCT user_id) FROM sessions WHERE created_at > ?", (oldest,)
+        ).fetchone()[0]
