@@ -64,8 +64,8 @@ stat("New accounts", "round(sum(increase(doclens_signups_total[$__range])))", de
 stat("Signed in (7 days)", "doclens_signed_in_users", color=GREEN, description=(
     "People with a sign-in that hasn't expired or been signed out of. Sign-ins last 7 days and "
     "most people never click Sign out, so this means 'signed in this week', not 'on the site now'. "
-    "For right now, see Active now."))
-stat("Active now", "doclens_active_users", description="Did something in the app in the last 15 minutes")
+    "For right now, see Current users."))
+stat("Current users", "doclens_active_users", description="People who used the app in the last 15 minutes")
 stat("Returning users", "doclens_returning_users", color=GREEN,
      description="Used the app on 2 or more different days. The best single sign that people find it useful.")
 stat("Questions", f"round(sum(increase({ANSWERED}[$__range])))",
@@ -96,7 +96,7 @@ graph("Sign-ups and sign-ins per hour", [
     ('sum(increase(doclens_logins_total{result="failed"}[1h]))', "Failed sign-ins", RED),
 ], width=8)
 graph("Users", [
-    ("doclens_active_users", "Active now (15 min)", BRASS),
+    ("doclens_active_users", "Current users (15 min)", BRASS),
     ("doclens_signed_in_users", "Signed in (7 days)", GREEN),
 ], width=8)
 graph("PDFs loaded per hour", [

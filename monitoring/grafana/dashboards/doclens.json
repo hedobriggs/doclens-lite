@@ -104,7 +104,7 @@
     {
       "type": "stat",
       "title": "Signed in (7 days)",
-      "description": "People with a sign-in that hasn't expired or been signed out of. Sign-ins last 7 days and most people never click Sign out, so this means 'signed in this week', not 'on the site now'. For right now, see Active now.",
+      "description": "People with a sign-in that hasn't expired or been signed out of. Sign-ins last 7 days and most people never click Sign out, so this means 'signed in this week', not 'on the site now'. For right now, see Current users.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -147,8 +147,8 @@
     },
     {
       "type": "stat",
-      "title": "Active now",
-      "description": "Did something in the app in the last 15 minutes",
+      "title": "Current users",
+      "description": "People who used the app in the last 15 minutes",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -806,7 +806,7 @@
         {
           "refId": "A",
           "expr": "doclens_active_users",
-          "legendFormat": "Active now (15 min)",
+          "legendFormat": "Current users (15 min)",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -838,7 +838,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Active now (15 min)"
+              "options": "Current users (15 min)"
             },
             "properties": [
               {
