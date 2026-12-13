@@ -6,6 +6,9 @@ under the answer. The document itself is never saved.
 Export the thumbs-down list (or everything) as CSV, for tuning:
     python feedback.py            # thumbs down only
     python feedback.py --all      # every answer, rated or not
+    python feedback.py --tests    # answers rated by scripts/remote_test.py, with the expected answer
+
+Real people's answers and the test accounts' answers are always kept apart.
 """
 
 import csv
@@ -38,9 +41,13 @@ def init_db() -> None:
                 created_at REAL NOT NULL,
                 vote TEXT,                -- up / down / NULL (not rated)
                 reason TEXT,              -- for down: wrong / missed / incomplete
-                voted_at REAL
+                voted_at REAL,
+                expected TEXT             -- the right answer, when a test (or reviewer) gave one
             )"""
         )
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(answers)")}
+        if "expected" not in columns:  # databases made before this column existed
+            conn.execute("ALTER TABLE answers ADD COLUMN expected TEXT")
 
 
 def save_answer(user_id: int, document: str, question: str, answer: str,
@@ -54,27 +61,29 @@ def save_answer(user_id: int, document: str, question: str, answer: str,
         return cursor.lastrowid
 
 
-def vote(user_id: int, answer_id: int, value: str, reason: str | None) -> bool:
+def vote(user_id: int, answer_id: int, value: str, reason: str | None, expected: str | None = None) -> bool:
     """Records (or changes) a vote on one of the user's own answers. False if not theirs."""
     if value != "down":
         reason = None
     with auth.db() as conn:
         cursor = conn.execute(
-            "UPDATE answers SET vote = ?, reason = ?, voted_at = ? WHERE id = ? AND user_id = ?",
-            (value, reason, time.time(), answer_id, user_id),
+            "UPDATE answers SET vote = ?, reason = ?, voted_at = ?, expected = ? WHERE id = ? AND user_id = ?",
+            (value, reason, time.time(), (expected or "").strip()[:1000] or None, answer_id, user_id),
         )
         return cursor.rowcount == 1
 
 
-def counts() -> dict:
-    """Totals for the dashboard: votes, and thumbs-down reasons."""
+def counts(tests: bool = False) -> dict:
+    """Totals for the dashboard: votes, and thumbs-down reasons.
+
+    tests=False counts real people only; tests=True only the test accounts."""
+    who = auth.REAL_USERS if not tests else f"NOT ({auth.REAL_USERS})"
     with auth.db() as conn:
-        real = auth.REAL_USERS  # leave out scripts/remote_test.py's accounts
         votes = dict(conn.execute(
-            f"SELECT vote, COUNT(*) FROM answers WHERE vote IS NOT NULL AND {real} GROUP BY vote").fetchall())
+            f"SELECT vote, COUNT(*) FROM answers WHERE vote IS NOT NULL AND {who} GROUP BY vote").fetchall())
         reasons = dict(conn.execute(
-            f"SELECT COALESCE(reason, 'none'), COUNT(*) FROM answers WHERE vote = 'down' AND {real} GROUP BY 1").fetchall())
-        answers = conn.execute(f"SELECT COUNT(*) FROM answers WHERE {real}").fetchone()[0]
+            f"SELECT COALESCE(reason, 'none'), COUNT(*) FROM answers WHERE vote = 'down' AND {who} GROUP BY 1").fetchall())
+        answers = conn.execute(f"SELECT COUNT(*) FROM answers WHERE {who}").fetchone()[0]
     return {
         "answers": answers,
         "votes": {v: votes.get(v, 0) for v in VOTES},
@@ -82,26 +91,33 @@ def counts() -> dict:
     }
 
 
-def export(out, everything: bool = False) -> int:
-    where = "" if everything else "WHERE answers.vote = 'down'"
+def export(out, everything: bool = False, tests: bool = False) -> int:
+    if tests:
+        where = f"WHERE answers.vote IS NOT NULL AND NOT ({auth.REAL_USERS.replace('user_id', 'answers.user_id')})"
+    elif everything:
+        where = f"WHERE {auth.REAL_USERS.replace('user_id', 'answers.user_id')}"
+    else:
+        where = f"WHERE answers.vote = 'down' AND {auth.REAL_USERS.replace('user_id', 'answers.user_id')}"
     with auth.db() as conn:
         rows = conn.execute(
             f"""SELECT answers.created_at, users.email, answers.document, answers.question, answers.answer,
-                       answers.pages, answers.sources, answers.vote, answers.reason
+                       answers.pages, answers.sources, answers.vote, answers.reason, answers.expected
                 FROM answers JOIN users ON users.id = answers.user_id {where}
                 ORDER BY answers.created_at"""
         ).fetchall()
     writer = csv.writer(out)
-    writer.writerow(["asked_at", "user", "document", "question", "answer", "pages", "quotes", "vote", "reason"])
+    writer.writerow(["asked_at", "user", "document", "question", "answer", "pages", "quotes", "vote", "reason",
+                     "expected"])
     for row in rows:
         quotes = " | ".join(f"p. {s['page']}: {s['text']}" for s in json.loads(row["sources"]))
         writer.writerow([
             time.strftime("%Y-%m-%d %H:%M", time.gmtime(row["created_at"])), row["email"], row["document"],
             row["question"], row["answer"], row["pages"], quotes, row["vote"] or "", row["reason"] or "",
+            row["expected"] or "",
         ])
     return len(rows)
 
 
 if __name__ == "__main__":
-    count = export(sys.stdout, everything="--all" in sys.argv)
+    count = export(sys.stdout, everything="--all" in sys.argv, tests="--tests" in sys.argv)
     print(f"{count} rows", file=sys.stderr)
