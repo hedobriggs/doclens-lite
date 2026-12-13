@@ -206,13 +206,33 @@ def run_account(base: str, args, report: Report, run_id: str, number: int, plan:
     password = secrets.token_urlsafe(12)
     tag = f"[account {number:02d}]"
     c = Client(base, args.timeout)
+    # Every account goes through the same sign-up and sign-in edge cases a real
+    # person could hit, before and after the account exists.
+    status, _ = c.call("GET", "/api/me")
+    report.check(f"{tag} signed out: no account visible", status == 401, f"got {status}")
+    status, _ = c.post_json("/api/signup", {"email": f"doclens-test-{run_id}-{number:02d}", "password": password})
+    report.check(f"{tag} bad email refused", status == 400, f"got {status}")
+    status, _ = c.post_json("/api/signup", {"email": email, "password": "short"})
+    report.check(f"{tag} short password refused", status == 400, f"got {status}")
     status, body = c.post_json("/api/signup", {"email": email, "password": password})
     if not report.check(f"{tag} sign-up", status == 200, f"got {status} {body.get('detail', '')}"):
         return
+    status, _ = Client(base, args.timeout).post_json("/api/signup", {"email": email, "password": password})
+    report.check(f"{tag} second sign-up with same email refused", status == 400, f"got {status}")
     c.call("POST", "/api/logout")
-    status, _ = c.post_json("/api/login", {"email": email, "password": password})
+    status, _ = c.call("GET", "/api/me")
+    report.check(f"{tag} sign-out", status == 401, f"got {status}")
+    status, _ = c.post_json("/api/login", {"email": email, "password": password + "x"})
+    report.check(f"{tag} wrong password refused", status == 401, f"got {status}")
+    status, _ = c.post_json("/api/login", {"email": email.upper(), "password": password})
     if not report.check(f"{tag} sign-in", status == 200, f"got {status}"):
         return
+    status, _ = c.post_json("/api/ask", {"question": "What is this?"})
+    report.check(f"{tag} question before a document refused", status == 400, f"got {status}")
+    status, _ = c.upload("notes.txt", b"just text", "text/plain")
+    report.check(f"{tag} non-PDF upload refused", status == 400, f"got {status}")
+    status, _ = c.upload("broken.pdf", b"this is not really a pdf", "application/pdf")
+    report.check(f"{tag} broken PDF refused", status == 400, f"got {status}")
     status, me = c.call("GET", "/api/me")
     allowance = me.get("questions_left", 0)
     asked = 0
@@ -226,6 +246,9 @@ def run_account(base: str, args, report: Report, run_id: str, number: int, plan:
             if not report.check(f"{tag} loads {doc_name}", status == 200, f"got {status} {body.get('detail', '')}"):
                 return
             print(f"  {tag} {doc_name} ready in {time.perf_counter() - started:.1f} s", flush=True)
+            if loaded is None:
+                status, _ = c.post_json("/api/ask", {"question": "   "})
+                report.check(f"{tag} empty question refused", status == 400, f"got {status}")
             loaded = doc_name
         with IN_FLIGHT_LOCK:
             IN_FLIGHT[0] += 1
@@ -286,8 +309,14 @@ def write_report(report: Report, args, base: str, started: float, documents: dic
              "(export: python feedback.py --tests).", ""]
     failed = [c for c in report.checks if not c[1]]
     lines += [f"## Sign-up, sign-in and limits: {len(report.checks) - len(failed)}/{len(report.checks)} passed", "",
-              "| Check | Result |", "|---|---|"]
-    lines += [f"| {cell(n)} | {'pass' if ok else 'FAIL: ' + cell(d)} |" for n, ok, d in report.checks] + [""]
+              "Every account ran the same checks; each row shows how many accounts passed it.", "",
+              "| Check | Passed |", "|---|---|"]
+    grouped: dict[str, list[bool]] = {}
+    for name, ok, _ in report.checks:
+        grouped.setdefault(re.sub(r"^\[account \d+\] ", "", name), []).append(ok)
+    lines += [f"| {cell(n)} | {sum(oks)}/{len(oks)} |" for n, oks in grouped.items()] + [""]
+    if failed:
+        lines += ["Failures:", ""] + [f"- {cell(n)}: {cell(d)}" for n, _, d in failed] + [""]
     answers = report.answers
     if answers:
         times = sorted(a["seconds"] for a in answers)
@@ -297,10 +326,10 @@ def write_report(report: Report, args, base: str, started: float, documents: dic
                   f"slowest {times[-1]:.1f} s.", "",
                   "### Speed by how many people were asking at once", "",
                   "| Asking at once | Answers | Median s | 95% within s | Slowest s |", "|---|---|---|---|---|"]
-        for low, high in ((1, 5), (6, 10), (11, 20), (21, 10_000)):
+        for low, high in ((1, 5), (6, 10), (11, 20), (21, 40), (41, 10_000)):
             band = sorted(a["seconds"] for a in answers if low <= a.get("busy", 1) <= high)
             if band:
-                lines.append(f"| {low}–{high if high < 10_000 else 'more'} | {len(band)} | {statistics.median(band):.1f} | "
+                lines.append(f"| {low}–{high if high < 10_000 else "more"} | {len(band)} | {statistics.median(band):.1f} | "
                              f"{band[min(len(band) - 1, int(len(band) * 0.95))]:.1f} | {band[-1]:.1f} |")
         wrong = [a for a in answers if not a["ok"]]
         if wrong:

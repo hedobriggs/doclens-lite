@@ -10,10 +10,10 @@ on:
         required: true
       accounts:
         description: "Test accounts"
-        default: "20"
+        default: "40"
       ramp:
         description: "Start accounts in waves of this many at once (blank = 5 at a time)"
-        default: "5,10,20"
+        default: "5,10,20,40"
 jobs:
   live-test:
     runs-on: ubuntu-latest
