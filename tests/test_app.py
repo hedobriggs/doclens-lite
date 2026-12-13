@@ -200,3 +200,22 @@ def test_feedback_is_saved_changeable_and_private(client, monkeypatch):
     assert feedback.export(out) == 1
     text = out.getvalue()
     assert "How much notice?" in text and "incomplete" in text and "sam@example.com" in text
+
+
+def test_yes_that_its_quote_contradicts_becomes_no():
+    sources = [{"page": 2, "text": "Certified Widget Inspector: preparation in progress"}]
+    fixed = app.check_unfinished_yes("Are they a certified widget inspector?",
+                                     "Yes, they are a Certified Widget Inspector [p. 2].", sources)
+    assert fixed.startswith("No, not yet.") and "preparation in progress" in fixed and "[p. 2]" in fixed
+    # A real yes, a no, and a question that isn't yes/no are left alone.
+    done = [{"page": 1, "text": "Certified Widget Inspector, 2021"}]
+    assert app.check_unfinished_yes("Are they certified?", "Yes [p. 1].", done) == "Yes [p. 1]."
+    assert app.check_unfinished_yes("Are they certified?", "No [p. 2].", sources) == "No [p. 2]."
+    assert app.check_unfinished_yes("Which certifications?", "Yes [p. 2].", sources) == "Yes [p. 2]."
+
+
+def test_questions_about_now_prefer_the_present_line():
+    page = app.tidy("Experience\nEngineer | Acme Labs | Jan 2023 - Present\n"
+                    "Tester | Other Co | 2019 - 2022\nEducation\nMSc Physics, Acme Labs University, 2022")
+    quote = app.best_quote(page, "They work at Acme Labs [p. 1].", "Where do they work now?")
+    assert quote == "Engineer | Acme Labs | Jan 2023 - Present"

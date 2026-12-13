@@ -54,6 +54,8 @@ Rules:
   thing as planned, in progress or partly done, say that instead of not found.
 - For questions about the first, earliest, last, latest or most recent item,
   compare the dates in the passages. Do not go by the order the items are listed.
+- For questions about now or the current one, use the item marked Present,
+  Current or Now, or else the one with the latest dates.
 - If the passages do not contain the answer, reply exactly: {not_found}
 
 Passages:
@@ -172,16 +174,51 @@ def words(text: str) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9£]+", text.lower()) if len(w) > 3 or w.isdigit()}
 
 
-def best_quote(passage: str, answer: str) -> str:
-    """The sentence of a passage that shares the most words with the answer."""
+NOW_WORDS = re.compile(r"\b(now|current|currently|present|today|latest)\b", re.I)
+# Phrases that say something isn't finished. Kept narrow on purpose: words like
+# "planned" or "expected" alone appear in plenty of finished, factual sentences.
+UNFINISHED = re.compile(
+    r"\b(in progress|in preparation|preparing for|pursuing|working towards|studying for|"
+    r"not yet|expected (in|by) \w+|due to (complete|finish))\b", re.I)
+YES_NO = re.compile(r"^\s*(is|are|was|were|do|does|did|has|have|had|can|could|will|would|should)\b", re.I)
+
+
+def best_quote(passage: str, answer: str, question: str = "") -> str:
+    """The sentence of a passage that shares the most words with the answer.
+
+    Words from the question count a little too, and for questions about now
+    a line marked Present/Current wins a tie over, say, an older date."""
     candidates = [c for c in re.split(r"(?<=[.!?])\s+|\n", passage) if c.strip()] or [passage]
     target = words(answer)
 
+    asked = words(question)
+    about_now = bool(NOW_WORDS.search(question))
+
     def score(candidate: str) -> float:
         found = words(candidate)
-        return len(found & target) - 0.01 * len(found - target)  # ties: the tighter one
+        value = len(found & target) + 0.3 * len(found & asked) - 0.01 * len(found - target)
+        if about_now and NOW_WORDS.search(candidate):
+            value += 1
+        return value
 
     return max(candidates, key=score).strip()
+
+
+def check_unfinished_yes(question: str, answer: str, sources: list[dict]) -> str:
+    """Catches a "Yes" that its own evidence contradicts.
+
+    Small models often answer "Is X done?" with "Yes" while quoting a line that
+    says X is only in progress or planned. If the answer says Yes and the answer
+    or its quote says it isn't finished, answer No and show that line instead.
+    """
+    if not (YES_NO.search(question) and re.match(r"\s*yes\b", answer, re.I)):
+        return answer
+    for source in sources:
+        if UNFINISHED.search(source["text"]):
+            return f"No, not yet. The document says: \u201c{source['text']}\u201d [p. {source['page']}]."
+    if UNFINISHED.search(answer):
+        return "No, not yet. " + re.sub(r"^\s*yes[.,!]?\s*", "", answer, flags=re.I)
+    return answer
 
 
 # API -------------------------------------------------------------------------
@@ -323,15 +360,16 @@ def ask(body: Question, user=Depends(auth.current_user)):
     pages = cited_pages(answer) if found else []
     if found and not pages:
         # The model forgot to cite: point at the page whose sentence best matches.
-        best = max(passages, key=lambda c: len(words(best_quote(c.text, answer)) & words(answer)))
+        best = max(passages, key=lambda c: len(words(best_quote(c.text, answer, question)) & words(answer)))
         pages = [best.page]
     sources = {}
     for c in passages:
         if found and c.page in pages:
-            quote = best_quote(c.text, answer)
+            quote = best_quote(c.text, answer, question)
             if len(words(quote) & words(answer)) > len(words(sources.get(c.page, "")) & words(answer)):
                 sources[c.page] = quote
     sources = [{"page": page, "text": text} for page, text in sorted(sources.items())]
+    answer = check_unfinished_yes(question, answer, sources)
     answer_id = feedback.save_answer(user["id"], doc.name, question, answer, pages, sources, found)
     return {
         "answer_id": answer_id,

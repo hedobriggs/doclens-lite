@@ -142,7 +142,7 @@
         <button class="secondary" type="button" data-reason="missed">It's in the document</button>
         <button class="secondary" type="button" data-reason="incomplete">Incomplete</button>
       </div>
-      <p class="note" id="feedback-note">Your rating is saved with the question and answer to help improve answers.</p>
+      <p class="note" id="feedback-note">Your rating is saved with the question and answer to help improve answers. You can change it at any time.</p>
     </div>
   </section>
   </div>
@@ -294,7 +294,7 @@ function showFeedback(id) {
   myVote = myReason = null;
   $("feedback").classList.toggle("hidden", !id);
   $("reasons").classList.add("hidden");
-  $("feedback-note").textContent = "Your rating is saved with the question and answer to help improve answers.";
+  $("feedback-note").textContent = "Your rating is saved with the question and answer to help improve answers. You can change it at any time.";
   paintFeedback();
 }
 
@@ -311,8 +311,8 @@ async function sendFeedback() {
       body: JSON.stringify({ answer_id: answerId, vote: myVote, reason: myReason }),
     });
     $("feedback-note").textContent = myVote === "up" || myReason
-      ? "Thanks! Saved. You can change it."
-      : "Thanks! Saved. Pick a reason if you like, or change your answer.";
+      ? "Thanks, your feedback was saved."
+      : "Thanks, your feedback was saved. If you like, tell us what went wrong.";
   } catch (e) {
     $("feedback-note").innerHTML = `<span class="error">${escapeHtml(e.message)}</span>`;
   }
