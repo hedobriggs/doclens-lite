@@ -13,8 +13,7 @@ COPY --from=grafana /usr/share/grafana /usr/share/grafana
 
 WORKDIR /app
 COPY requirements.txt .
-# bcrypt hashes the Prometheus password in start.sh.
-RUN python3 -m venv /venv && /venv/bin/pip install --no-cache-dir -r requirements.txt bcrypt
+RUN python3 -m venv /venv && /venv/bin/pip install --no-cache-dir -r requirements.txt
 COPY app.py auth.py metrics.py ./
 COPY static static
 COPY samples samples

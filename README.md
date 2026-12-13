@@ -55,9 +55,31 @@ It checks that Docker and Ollama are running, downloads `llama3.2` and `nomic-em
 - Grafana: **http://localhost:3000** (user `admin`, password `doclens`)
 - Prometheus: **http://localhost:9090**
 
-`bash mac.sh stop` stops it (accounts and charts are kept), `bash mac.sh logs` shows the app's log, and `bash mac.sh status` shows what is running. Everything is only reachable from the Mac itself.
+`bash mac.sh stop` stops it (accounts and charts are kept), `bash mac.sh logs` shows the app's log, and `bash mac.sh status` shows what is running. By default everything is only reachable from the Mac itself.
 
 On a Mac, the CPU and memory panels in Grafana show Docker's small Linux machine, not the whole Mac, and the GPU panels stay empty.
+
+### Open it to other devices on your Wi-Fi
+
+```bash
+bash mac.sh start --lan
+```
+
+This lets other computers and phones on the same Wi-Fi open the app, Grafana and Prometheus. It prints the Mac's addresses, like `http://192.168.1.20:8000`, `:3000` and `:9090`. If macOS asks whether Docker may accept incoming connections, click **Allow**.
+
+On the Wi-Fi, Prometheus asks for a user name and password: `admin` and the same password as Grafana. Anyone on the same Wi-Fi who knows that password can sign in, so pick your own instead of `doclens`:
+
+```bash
+GRAFANA_PASSWORD=pick-a-long-password bash mac.sh start --lan
+```
+
+The choice is remembered (in `~/.doclens-lite`), so a plain `bash mac.sh start` and the automatic deploy below keep it. To go back to this-Mac-only:
+
+```bash
+bash mac.sh start --local
+```
+
+It is plain `http`, which is fine on your home Wi-Fi. Don't use `--lan` on public Wi-Fi such as a café or a train.
 
 ### Redeploy on your Mac on every push
 
@@ -199,6 +221,7 @@ samples/tenancy-agreement.pdf  an invented 3-page agreement to try
 monitoring/                    Prometheus config, Grafana data source and dashboard
 docker-compose.yml             Ollama + models + app + Prometheus + Grafana
 docker-compose.mac.yml         Mac version: uses the Ollama app, smaller memory limits
+docker-compose.lan.yml         added by mac.sh --lan: opens the ports to your Wi-Fi
 mac.sh                         start, stop and check the Mac version
 .github/workflows/             tests, the RunPod image, screenshots and the Mac deploy
 runpod/                        one image with everything inside, for RunPod
