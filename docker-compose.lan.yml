@@ -1,0 +1,23 @@
+# Added by "bash mac.sh start --lan": lets other devices on the same Wi-Fi open
+# the app (8000), Grafana (3000) and Prometheus (9090). Prometheus gets the
+# Grafana admin password, which mac.sh writes (hashed) to ~/.doclens-lite.
+services:
+  app:
+    ports: !override
+      - "8000:8000"
+
+  grafana:
+    ports: !override
+      - "3000:3000"
+    environment:
+      PROMETHEUS_PASSWORD: ${GRAFANA_PASSWORD:-doclens}
+
+  prometheus:
+    ports: !override
+      - "9090:9090"
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+      - --web.config.file=/etc/prometheus/web.yml
+    volumes:
+      - ${DOCLENS_SETTINGS_DIR}/prometheus-web.yml:/etc/prometheus/web.yml:ro
