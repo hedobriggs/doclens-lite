@@ -296,12 +296,12 @@ GitHub Actions also:
 - It then makes 10 test accounts and runs 5 of them at the same time. Each account loads the sample tenancy agreement or an invented staff handbook (`tests/remote/`) and asks 15 questions: 5 plain ones, 5 that need some thinking and 5 edge cases (not in the document, false premises, nonsense, prompt injection).
 - Last, it checks that the question limit is enforced.
 
-Scoring is strict: an answer counts as right only if it has the expected fact and cites the expected page (see `expected` and `page` in `tests/remote/questions.json`). The test also rates every answer in the app with 👍/👎. Wrong answers are saved with the expected answer, so `python feedback.py --tests` exports them for tuning. Grafana shows them as **Test accuracy**, kept apart from real people's ratings. The report lists every check, every question with its expected answer, and every answer the app gave. It is saved to `remote-test-report.md`, with every answer also in `remote-test-report.json`.
+Each account gets its own random mix of 15 questions from the bank (5 valid, 5 smart, 5 edge, across both documents). With `--ramp 5,10,20`, accounts start in waves, and the report shows answer times for each level of how many people were asking at once. Scoring is strict: an answer counts as right only if it has the expected fact and cites the expected page (see `expected` and `page` in `tests/remote/questions.json`). The test also rates every answer in the app with 👍/👎. Wrong answers are saved with the expected answer, so `python feedback.py --tests` exports them for tuning. Grafana shows them as **Test accuracy**, kept apart from real people's ratings. The report lists every check, every question with its expected answer, and every answer the app gave. It is saved to `remote-test-report.md`, with every answer also in `remote-test-report.json`.
 
 The easiest way to run it is **Actions → Test a live server → Run workflow**, with your app's address (the RunPod port 8000 link). The report appears on the run's page. Or, from a computer with Python 3:
 
 ```bash
-python3 scripts/remote_test.py https://abc123-8000.proxy.runpod.net --accounts 10 --parallel 5
+python3 scripts/remote_test.py https://abc123-8000.proxy.runpod.net --accounts 20 --ramp 5,10,20
 ```
 
 Test accounts are named `doclens-test-…@example.com`. Grafana's user numbers (accounts, new accounts, current users) leave them out. Each one uses its whole question allowance. You can keep them, so their ratings stay in Test accuracy, or delete them with their ratings: on the Mac with `bash mac.sh delete-test-accounts`, or in the RunPod web terminal with `cd /app && DB_PATH=/workspace/doclens/doclens.db /venv/bin/python auth.py delete-test-accounts`. To use your own questions, copy `tests/remote/questions.json` and pass `--questions my-questions.json`. Keep a personal document such as a CV out of the repo.

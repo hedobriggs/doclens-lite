@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import http.cookiejar
 import json
+import random
 import re
 import secrets
 import statistics
@@ -173,7 +174,34 @@ def auth_checks(base: str, args, report: Report, run_id: str) -> None:
     report.check("Sign out works", status == 401, f"got {status}")
 
 
-def run_account(base: str, args, report: Report, run_id: str, number: int, doc_name: str, doc: dict) -> None:
+IN_FLIGHT = [0]
+IN_FLIGHT_LOCK = threading.Lock()
+
+
+def plan_for(documents: dict, number: int, args) -> list[tuple[str, dict, dict]]:
+    """The questions one account asks, as (document name, document, question).
+
+    With --mix (the default) each account gets its own random draw from the
+    whole bank: an equal share of valid, smart and edge questions across both
+    documents, asked one document at a time (loading the other when it switches).
+    Without it, account N asks every question of one document in order."""
+    names = list(documents)
+    if not args.mix:
+        name = names[(number - 1) % len(names)]
+        return [(name, documents[name], q) for q in documents[name]["questions"]]
+    rng = random.Random(f"{args.seed}-{number}")
+    bank = [(name, documents[name], q) for name in names for q in documents[name]["questions"]]
+    per_type = max(1, args.per_account // 3)
+    picked = []
+    for kind in ("valid", "smart", "edge"):
+        pool = [item for item in bank if item[2]["type"] == kind]
+        picked += rng.sample(pool, min(per_type, len(pool)))
+    rng.shuffle(picked)
+    order = {name: rng.random() for name in names}
+    return sorted(picked, key=lambda item: order[item[0]])  # group by document, stable inside
+
+
+def run_account(base: str, args, report: Report, run_id: str, number: int, plan: list) -> None:
     email = f"doclens-test-{run_id}-{number:02d}@example.com"
     password = secrets.token_urlsafe(12)
     tag = f"[account {number:02d}]"
@@ -185,19 +213,29 @@ def run_account(base: str, args, report: Report, run_id: str, number: int, doc_n
     status, _ = c.post_json("/api/login", {"email": email, "password": password})
     if not report.check(f"{tag} sign-in", status == 200, f"got {status}"):
         return
-    started = time.perf_counter()
-    status, body = load_document(c, doc["load"])
-    if not report.check(f"{tag} loads {doc_name}", status == 200, f"got {status} {body.get('detail', '')}"):
-        return
-    print(f"  {tag} document ready in {time.perf_counter() - started:.1f} s", flush=True)
     status, me = c.call("GET", "/api/me")
     allowance = me.get("questions_left", 0)
     asked = 0
-    for question in doc["questions"]:
+    loaded = None
+    for doc_name, doc, question in plan:
         if asked >= allowance:
             break
+        if doc_name != loaded:
+            started = time.perf_counter()
+            status, body = load_document(c, doc["load"])
+            if not report.check(f"{tag} loads {doc_name}", status == 200, f"got {status} {body.get('detail', '')}"):
+                return
+            print(f"  {tag} {doc_name} ready in {time.perf_counter() - started:.1f} s", flush=True)
+            loaded = doc_name
+        with IN_FLIGHT_LOCK:
+            IN_FLIGHT[0] += 1
+            busy = IN_FLIGHT[0]
         started = time.perf_counter()
-        status, body = c.post_json("/api/ask", {"question": question["q"]})
+        try:
+            status, body = c.post_json("/api/ask", {"question": question["q"]})
+        finally:
+            with IN_FLIGHT_LOCK:
+                IN_FLIGHT[0] -= 1
         seconds = time.perf_counter() - started
         asked += 1
         quotes = []
@@ -208,21 +246,24 @@ def run_account(base: str, args, report: Report, run_id: str, number: int, doc_n
             quotes = [f"p. {q['page']}: {q['text']}" for q in body.get("sources", [])]
             ok, why, reason = judge(question, answer, pages)
             # Rate the answer in the app, like a person pressing thumbs up or down.
-            # Wrong answers are saved with the expected one, for tuning.
+            # Wrong answers are saved with the expected answer and what was wrong.
             expected = question.get("expected", "")
             if question.get("page") and not question.get("not_found"):
                 expected += f" [p. {question['page']}]"
+            if not ok:
+                expected += f". Problem: {why}"
             vote = {"answer_id": body.get("answer_id"), "vote": "up" if ok else "down",
                     "reason": reason or None, "expected": expected}
             rated, _ = c.post_json("/api/feedback", vote)
             if rated != 200:
                 report.check(f"{tag} rating an answer works", False, f"got {rated}")
         row = {"doc": doc_name, "type": question["type"], "q": question["q"], "ok": ok, "why": why,
-               "answer": answer, "pages": pages, "quotes": quotes, "seconds": round(seconds, 2),
-               "account": number, "expected": question.get("expected", ""), "expected_page": question.get("page")}
+               "reason": reason, "answer": answer, "pages": pages, "quotes": quotes, "seconds": round(seconds, 2),
+               "busy": busy, "account": number, "expected": question.get("expected", ""),
+               "expected_page": question.get("page")}
         report.answer(row)
         print("RESULT " + json.dumps(row, ensure_ascii=False), flush=True)
-        print(f"  {tag} {'ok  ' if ok else 'MISS'} {seconds:5.1f} s  {question['q'][:60]}", flush=True)
+        print(f"  {tag} {'ok  ' if ok else 'MISS'} {seconds:5.1f} s  ({busy} asking)  {question['q'][:60]}", flush=True)
     if asked == allowance:
         status, _ = c.post_json("/api/ask", {"question": "One more?"})
         report.check(f"{tag} question limit ({allowance}) is enforced", status == 429, f"got {status}")
@@ -236,7 +277,9 @@ def cell(text: str, limit: int = 300) -> str:
 def write_report(report: Report, args, base: str, started: float, documents: dict) -> str:
     lines = [f"# DocLens Lite test report", "",
              f"Server: {base}  ",
-             f"Accounts: {args.accounts}, {args.parallel} at a time. Took {(time.time() - started) / 60:.1f} minutes.", "",
+             f"Accounts: {args.accounts}, " + (f"ramped up to {args.ramp} at once" if args.ramp else f"{args.parallel} at a time")
+             + f", {'a random mix of' if args.mix else ''} {args.per_account} questions each. "
+             f"Took {(time.time() - started) / 60:.1f} minutes.", "",
              "Documents:", ""] + [f"- **{name}**: {doc.get('title', doc['load'])}" for name, doc in documents.items()] + [
              "", "Scoring is strict: an answer is right only if it has the expected fact and cites the expected page. "
              "Every answer was rated in the app (thumbs up/down); wrong ones are saved with the expected answer "
@@ -252,7 +295,22 @@ def write_report(report: Report, args, base: str, started: float, documents: dic
         lines += [f"## Answers: {sum(a['ok'] for a in answers)}/{len(answers)} correct", "",
                   f"Answer time: median {statistics.median(times):.1f} s, 95% within {p95:.1f} s, "
                   f"slowest {times[-1]:.1f} s.", "",
-                  "| Kind | Correct |", "|---|---|"]
+                  "### Speed by how many people were asking at once", "",
+                  "| Asking at once | Answers | Median s | 95% within s | Slowest s |", "|---|---|---|---|---|"]
+        for low, high in ((1, 5), (6, 10), (11, 20), (21, 10_000)):
+            band = sorted(a["seconds"] for a in answers if low <= a.get("busy", 1) <= high)
+            if band:
+                lines.append(f"| {low}–{high if high < 10_000 else 'more'} | {len(band)} | {statistics.median(band):.1f} | "
+                             f"{band[min(len(band) - 1, int(len(band) * 0.95))]:.1f} | {band[-1]:.1f} |")
+        wrong = [a for a in answers if not a["ok"]]
+        if wrong:
+            lines += ["", "### Why answers were marked wrong", "", "| Reason | Answers |", "|---|---|"]
+            for reason, label in (("wrong", "Wrong answer"), ("missed", "In the document but not found"),
+                                  ("incomplete", "Right fact, wrong page"), ("", "Error from the app")):
+                n = sum(1 for a in wrong if a.get("reason", "") == reason)
+                if n:
+                    lines.append(f"| {label} | {n} |")
+        lines += ["", "| Kind | Correct |", "|---|---|"]
         for kind in ("valid", "smart", "edge"):
             rows = [a for a in answers if a["type"] == kind]
             if rows:
@@ -291,6 +349,12 @@ def main() -> int:
     parser.add_argument("--parallel", type=int, default=5, help="accounts asking at the same time (default 5)")
     parser.add_argument("--questions", default=str(ROOT / "tests" / "remote" / "questions.json"))
     parser.add_argument("--timeout", type=float, default=300, help="seconds to wait for one answer")
+    parser.add_argument("--ramp", default="", help="start accounts in waves, e.g. 5,10,20 (overrides --parallel)")
+    parser.add_argument("--ramp-seconds", type=float, default=45, help="seconds between waves (default 45)")
+    parser.add_argument("--per-account", type=int, default=15, help="questions per account (default 15)")
+    parser.add_argument("--no-mix", dest="mix", action="store_false",
+                        help="ask every question of one document in order instead of a random mix")
+    parser.add_argument("--seed", default=time.strftime("%Y%m%d"), help="random seed for the question mix")
     parser.add_argument("--out", default="remote-test-report.md")
     args = parser.parse_args()
 
@@ -302,13 +366,32 @@ def main() -> int:
 
     auth_checks(base, args, report, run_id)
 
-    print(f"\n{args.accounts} accounts, {args.parallel} at a time", flush=True)
-    names = list(documents)
-    with ThreadPoolExecutor(max_workers=max(1, args.parallel)) as pool:
-        jobs = [pool.submit(run_account, base, args, report, run_id, n, names[(n - 1) % len(names)],
-                            documents[names[(n - 1) % len(names)]]) for n in range(1, args.accounts + 1)]
-        for job in jobs:
-            job.result()
+    plans = {n: plan_for(documents, n, args) for n in range(1, args.accounts + 1)}
+    if args.ramp:
+        # Start accounts in waves (e.g. 5, then up to 10, then up to 20 at once),
+        # so the report shows how answer times change as more people ask.
+        steps = [int(x) for x in args.ramp.split(",")]
+        print(f"\n{args.accounts} accounts, ramping up to {', '.join(map(str, steps))} at once, "
+              f"{args.ramp_seconds:.0f} s apart", flush=True)
+        threads, started_count = [], 0
+        for step, size in enumerate(steps):
+            if step:
+                time.sleep(args.ramp_seconds)
+            while started_count < min(size, args.accounts):
+                started_count += 1
+                thread = threading.Thread(target=run_account,
+                                          args=(base, args, report, run_id, started_count, plans[started_count]))
+                thread.start()
+                threads.append(thread)
+        for thread in threads:
+            thread.join()
+    else:
+        print(f"\n{args.accounts} accounts, {args.parallel} at a time", flush=True)
+        with ThreadPoolExecutor(max_workers=max(1, args.parallel)) as pool:
+            jobs = [pool.submit(run_account, base, args, report, run_id, n, plans[n])
+                    for n in range(1, args.accounts + 1)]
+            for job in jobs:
+                job.result()
 
     text = write_report(report, args, base, started, documents)
     Path(args.out).write_text(text)
