@@ -50,8 +50,12 @@ Rules:
 - Answer in one to three plain sentences. No bullet points or markdown.
 - After each fact, cite its page like [p. 2]. For a list, name the items in one
   sentence and cite the page they are on.
-- For a yes/no question, start with Yes or No. If the passages only mention the
-  thing as planned, in progress or partly done, say that instead of not found.
+- For a yes/no question, start with Yes or No, and give one answer only. If the
+  passages only mention the thing as planned, in progress or partly done, say that
+  instead of not found.
+- When asked what someone has, holds or has completed, leave out items that are
+  only planned or in progress, or name them separately as in progress. Only list
+  items of the kind the question asks for.
 - For questions about the first, earliest, last, latest or most recent item,
   compare the dates in the passages. Do not go by the order the items are listed.
 - For questions about now or the current one, use the item marked Present,
@@ -202,6 +206,38 @@ def best_quote(passage: str, answer: str, question: str = "") -> str:
         return value
 
     return max(candidates, key=score).strip()
+
+
+# Only "mention"-style phrases: "does not include X" can be a real fact from the
+# document, but "does not mention X" means the answer isn't there.
+NOT_MENTIONED = re.compile(
+    r"\b(does not|doesn't|do not|don't) (mention|refer to)\b|\b(is|are) not mentioned\b|\bno mention of\b", re.I)
+
+
+def tidy_answer(answer: str, page_count: int) -> tuple[str, bool]:
+    """Cleans up what a small model sometimes writes around the real answer.
+
+    Returns the answer and whether it found something in the document.
+    - Keeps the first paragraph only: models sometimes add a second, contradictory
+      one ("No [p. 1]. ... \n\nYes, No. [p. 2]").
+    - Drops citations to pages the document doesn't have.
+    - An answer that says the document doesn't mention the thing is a clean
+      "not in the document" answer, without citations or quotes.
+    """
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", answer) if p.strip()]
+    answer = paragraphs[0] if paragraphs else answer.strip()
+    answer = re.sub(r"\s*\[p\.\s*(\d+)\]",
+                    lambda m: m.group(0) if 1 <= int(m.group(1)) <= page_count else "", answer)
+    if NOT_FOUND.lower() in answer.lower():
+        return NOT_FOUND, False
+    if NOT_MENTIONED.search(answer):
+        sentence = next(s for s in re.split(r"(?<=[.!?])\s+", answer) if NOT_MENTIONED.search(s))
+        sentence = re.sub(r"\s*\[p\.\s*\d+\]", "", sentence).strip()
+        sentence = re.sub(r"\b[Tt]he (passages?|text|context)\b", "The document", sentence)
+        sentence = re.sub(r"^(No|Yes)[,.]?\s*(?=The document)", "", sentence)
+        no = "No. " if re.match(r"\s*no\b", answer, re.I) else ""
+        return no + sentence[0].upper() + sentence[1:], False
+    return answer, True
 
 
 def check_unfinished_yes(question: str, answer: str, sources: list[dict]) -> str:
@@ -355,7 +391,7 @@ def ask(body: Question, user=Depends(auth.current_user)):
     metrics.ANSWER_SECONDS.observe(time.perf_counter() - started)
     auth.count_question(user["id"])
 
-    found = NOT_FOUND.lower() not in answer.lower()
+    answer, found = tidy_answer(answer, len(doc.pages))
     metrics.QUESTIONS.labels("answered" if found else "not_found").inc()
     pages = cited_pages(answer) if found else []
     if found and not pages:

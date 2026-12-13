@@ -219,3 +219,22 @@ def test_questions_about_now_prefer_the_present_line():
                     "Tester | Other Co | 2019 - 2022\nEducation\nMSc Physics, Acme Labs University, 2022")
     quote = app.best_quote(page, "They work at Acme Labs [p. 1].", "Where do they work now?")
     assert quote == "Engineer | Acme Labs | Jan 2023 - Present"
+
+
+def test_tidy_answer_cleans_mixed_and_impossible_answers():
+    garbled = "No, [p. 1]. The passage does not mention a PhD.\n\nYes, No. [p. 2]"
+    assert app.tidy_answer(garbled, 2) == ("No. The document does not mention a PhD.", False)
+    # A citation to a page the document doesn't have is dropped.
+    assert app.tidy_answer("They hold three certificates [p. 4].", 2) == ("They hold three certificates.", True)
+    assert app.tidy_answer("Two months [p. 3].", 3) == ("Two months [p. 3].", True)
+    assert app.tidy_answer(app.NOT_FOUND, 3) == (app.NOT_FOUND, False)
+    # "does not include" can be a real fact, so it keeps its citation.
+    assert app.tidy_answer("The rent does not include bills [p. 2].", 3) == ("The rent does not include bills [p. 2].", True)
+
+
+def test_not_mentioned_answer_has_no_sources(client, monkeypatch):
+    monkeypatch.setattr(app, "generate_answer", lambda q, p: "No [p. 1]. The text does not mention a gym.\n\nYes [p. 2].")
+    client.post("/api/sample")
+    data = client.post("/api/ask", json={"question": "Is there a gym?"}).json()
+    assert data["answer"] == "No. The document does not mention a gym."
+    assert data["pages"] == [] and data["sources"] == []

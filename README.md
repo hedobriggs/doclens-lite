@@ -55,7 +55,7 @@ It checks that Docker and Ollama are running, downloads `llama3.2` and `nomic-em
 - Grafana: **http://localhost:3000** (user `admin`, password `doclens`)
 - Prometheus: **http://localhost:9090**
 
-Each account can ask 15 questions. To change that, for example to 10, run `QUESTIONS_PER_USER=10 bash mac.sh start` (it's remembered, and accounts that already exist get the new limit too).
+Each account can ask 15 questions. To change that, for example to 10, run `QUESTIONS_PER_USER=10 bash mac.sh start` (it's remembered, and accounts that already exist get the new limit too). To give accounts their questions back, run `bash mac.sh reset-questions` (everyone) or `bash mac.sh reset-questions you@example.com` (one account).
 
 `bash mac.sh stop` stops it (accounts and charts are kept), `bash mac.sh logs` shows the app's log, and `bash mac.sh status` shows what is running. By default everything is only reachable from the Mac itself.
 
