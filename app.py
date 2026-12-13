@@ -46,8 +46,11 @@ NOT_FOUND = "I could not find this in the document."
 PROMPT = """You answer questions about a document using ONLY the passages below.
 Each passage starts with its page number.
 Rules:
-- Answer in one to three plain sentences.
-- After each fact, cite its page like [p. 2].
+- Answer in one to three plain sentences. No bullet points or markdown.
+- After each fact, cite its page like [p. 2]. For a list, name the items in one
+  sentence and cite the page they are on.
+- For a yes/no question, start with Yes or No. If the passages only mention the
+  thing as planned, in progress or partly done, say that instead of not found.
 - For questions about the first, earliest, last, latest or most recent item,
   compare the dates in the passages. Do not go by the order the items are listed.
 - If the passages do not contain the answer, reply exactly: {not_found}
@@ -88,7 +91,17 @@ app = FastAPI(title="DocLens Lite", lifespan=lifespan)
 # 1. read ---------------------------------------------------------------------
 def read_pages(pdf_bytes: bytes) -> list[str]:
     reader = PdfReader(io.BytesIO(pdf_bytes))
-    return [re.sub(r"\s+", " ", page.extract_text() or "").strip() for page in reader.pages]
+    return [tidy(page.extract_text() or "") for page in reader.pages]
+
+
+def tidy(text: str) -> str:
+    """Squeeze spaces but keep line breaks between list items and headings.
+
+    A line that starts with a lower-case letter carries on the sentence above
+    (the PDF just wrapped it), so it is joined back on.
+    """
+    lines = (re.sub(r"[^\S\n]+", " ", line).strip() for line in text.splitlines())
+    return re.sub(r"\n(?=[a-z(])", " ", "\n".join(line for line in lines if line))
 
 
 # 2. chunk --------------------------------------------------------------------
@@ -159,9 +172,14 @@ def words(text: str) -> set[str]:
 
 def best_quote(passage: str, answer: str) -> str:
     """The sentence of a passage that shares the most words with the answer."""
-    sentences = re.split(r"(?<=[.!?])\s+", passage)
+    candidates = [c for c in re.split(r"(?<=[.!?])\s+|\n", passage) if c.strip()] or [passage]
     target = words(answer)
-    return max(sentences, key=lambda sentence: len(words(sentence) & target)).strip()
+
+    def score(candidate: str) -> float:
+        found = words(candidate)
+        return len(found & target) - 0.01 * len(found - target)  # ties: the tighter one
+
+    return max(candidates, key=score).strip()
 
 
 # API -------------------------------------------------------------------------
@@ -295,6 +313,10 @@ def ask(body: Question, user=Depends(auth.current_user)):
     found = NOT_FOUND.lower() not in answer.lower()
     metrics.QUESTIONS.labels("answered" if found else "not_found").inc()
     pages = cited_pages(answer) if found else []
+    if found and not pages:
+        # The model forgot to cite: point at the page whose sentence best matches.
+        best = max(passages, key=lambda c: len(words(best_quote(c.text, answer)) & words(answer)))
+        pages = [best.page]
     sources = {}
     for c in passages:
         if found and c.page in pages:

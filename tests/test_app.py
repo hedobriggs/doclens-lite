@@ -141,3 +141,17 @@ def test_short_document_is_read_whole_and_long_one_is_searched(client, monkeypat
     monkeypatch.setattr(app, "WHOLE_DOCUMENT_CHARS", 100)
     client.post("/api/ask", json={"question": "What was the first thing agreed?"})
     assert len(seen["pages"]) == app.TOP_K
+
+
+def test_list_lines_stay_apart_and_wrapped_lines_join():
+    text = app.tidy("Skills\nFirst tool\nSecond tool  with  spaces\nA sentence that\nwraps here.")
+    assert text == "Skills\nFirst tool\nSecond tool with spaces\nA sentence that wraps here."
+    assert app.best_quote(text, "They use the Second tool [p. 1].") == "Second tool with spaces"
+
+
+def test_answer_without_citation_still_gets_a_source(client, monkeypatch):
+    monkeypatch.setattr(app, "generate_answer", lambda q, p: "You need the landlord's written permission to keep pets.")
+    client.post("/api/sample")
+    data = client.post("/api/ask", json={"question": "Can I keep a cat?"}).json()
+    assert data["pages"] == [2]
+    assert "written permission" in data["sources"][0]["text"]

@@ -56,7 +56,7 @@
   }
   form.ask input:focus { outline: 2px solid var(--brass); border-color: var(--brass); }
   .question { font-size: 15px; color: var(--ink-soft); margin: 0 0 6px; }
-  .answer { font-size: 22px; line-height: 1.45; margin: 0 0 14px; }
+  .answer { font-size: 22px; line-height: 1.45; margin: 0 0 14px; white-space: pre-line; }
   .cite {
     display: inline-block; font-size: 15px; font-weight: 600;
     background: var(--brass-soft); color: #6d5321; border-radius: 6px; padding: 0 7px; margin: 0 1px 0 4px;
@@ -249,7 +249,9 @@ $("ask").addEventListener("submit", async (event) => {
     });
     questionsLeft = data.questions_left;
     $("who").textContent = $("who").textContent.replace(/\d+ questions left/, `${questionsLeft} questions left`);
-    $("answer").innerHTML = escapeHtml(data.answer).replace(/\[p\.\s*(\d+)\]/g, '<span class="cite">p. $1</span>');
+    // Show list items the model writes as "* item" or "- item" as bullets.
+    const answer = data.answer.replace(/^\s*[*-]\s+/gm, "• ").replace(/\s+[*]\s+(?=[A-Z])/g, "\n• ");
+    $("answer").innerHTML = escapeHtml(answer).replace(/\[p\.\s*(\d+)\]/g, '<span class="cite">p. $1</span>');
     if (data.sources.length) {
       $("sources").innerHTML = '<div class="sources-title">From the document</div>' + data.sources
         .map((s) => `<div class="source"><b>Page ${s.page}</b>“${escapeHtml(s.text)}”</div>`)
