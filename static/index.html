@@ -90,7 +90,7 @@
   <p class="lead">Upload a PDF, ask a question, get an answer with the page it came from.</p>
 
   <section class="card hidden" id="auth-card">
-    <div class="step">Sign in to try it</div>
+    <div class="step">Sign in or create an account</div>
     <form class="auth" id="auth" novalidate>
       <input id="email" type="email" placeholder="Email" autocomplete="email" required>
       <input id="password" type="password" placeholder="Password (8+ characters)" autocomplete="current-password" minlength="8" required>
@@ -98,7 +98,8 @@
         <button id="login-btn" type="submit">Sign in</button>
         <button class="secondary" id="signup-btn" type="button">Create account</button>
       </div>
-      <p class="muted" id="auth-status" aria-live="polite">Each account gets a limited number of questions on this demo.</p>
+      <p class="muted" id="auth-status" aria-live="polite">New here? Type your email and a password, then click Create account. Each account gets a limited number of questions on this demo.</p>
+      <p class="muted" style="margin: 0; font-size: 14px">Forgot your password? Ask the person who runs this demo to reset it for you.</p>
     </form>
   </section>
 
@@ -142,7 +143,7 @@
         <button class="secondary" type="button" data-reason="missed">It's in the document</button>
         <button class="secondary" type="button" data-reason="incomplete">Incomplete</button>
       </div>
-      <p class="note" id="feedback-note">Your rating is saved with the question and answer to help improve answers.</p>
+      <p class="note" id="feedback-note">Your rating is saved with the question and answer to help improve answers. You can change it at any time.</p>
     </div>
   </section>
   </div>
@@ -191,22 +192,46 @@ async function refreshUser() {
 }
 
 function authError(message) {
+  $("auth-status").className = "muted";
   $("auth-status").innerHTML = `<span class="error">${escapeHtml(message)}</span>`;
 }
 
-// Say what is wrong in the page itself, not only in the browser's small pop-up.
-function formProblem() {
-  for (const id of ["email", "password"]) {
-    if (!$(id).checkValidity()) {
-      return id === "email" ? "Enter a valid email address." : "Use a password of at least 8 characters.";
-    }
+function authHint(message) {
+  $("auth-status").className = "muted";
+  $("auth-status").textContent = message;
+}
+
+// Check the form before sending it. Empty fields get a friendly hint, not an
+// error; only something typed that can't work is shown in red.
+function formReady(creating) {
+  const email = $("email").value.trim();
+  const password = $("password").value;
+  if (!email) {
+    $("email").focus();
+    authHint(creating ? "Enter your email and a password (8+ characters) to create an account."
+                      : "Enter your email and password to sign in.");
+    return false;
   }
-  return null;
+  if (!$("email").checkValidity()) {
+    $("email").focus();
+    authError("That email address doesn't look right.");
+    return false;
+  }
+  if (!password) {
+    $("password").focus();
+    authHint(creating ? "Now choose a password (8+ characters)." : "Now enter your password.");
+    return false;
+  }
+  if (creating && password.length < 8) {
+    $("password").focus();
+    authError("Use a password of at least 8 characters.");
+    return false;
+  }
+  return true;
 }
 
 async function authenticate(url, working) {
-  const problem = formProblem();
-  if (problem) { authError(problem); return; }
+  if (!formReady(url.endsWith("signup"))) return;
   const body = JSON.stringify({ email: $("email").value, password: $("password").value });
   $("login-btn").disabled = $("signup-btn").disabled = true;
   $("auth-status").textContent = working;
@@ -294,7 +319,7 @@ function showFeedback(id) {
   myVote = myReason = null;
   $("feedback").classList.toggle("hidden", !id);
   $("reasons").classList.add("hidden");
-  $("feedback-note").textContent = "Your rating is saved with the question and answer to help improve answers.";
+  $("feedback-note").textContent = "Your rating is saved with the question and answer to help improve answers. You can change it at any time.";
   paintFeedback();
 }
 
@@ -311,8 +336,8 @@ async function sendFeedback() {
       body: JSON.stringify({ answer_id: answerId, vote: myVote, reason: myReason }),
     });
     $("feedback-note").textContent = myVote === "up" || myReason
-      ? "Thanks! Saved. You can change it."
-      : "Thanks! Saved. Pick a reason if you like, or change your answer.";
+      ? "Thanks, your feedback was saved."
+      : "Thanks, your feedback was saved. If you like, tell us what went wrong.";
   } catch (e) {
     $("feedback-note").innerHTML = `<span class="error">${escapeHtml(e.message)}</span>`;
   }

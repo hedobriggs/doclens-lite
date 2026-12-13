@@ -6,6 +6,8 @@
 #   bash mac.sh stop           stop everything (your accounts and charts are kept)
 #   bash mac.sh logs           watch the app's log (press Ctrl+C to stop watching)
 #   bash mac.sh status         show what is running
+#   bash mac.sh reset-questions [email]   give everyone (or one account) their questions back
+#   bash mac.sh reset-password <email>    give an account a new password (printed for you)
 # --lan and --local are remembered, so a plain "bash mac.sh start" (and the
 # automatic deploy) keeps whichever you chose last.
 # To change the Grafana/Prometheus password: GRAFANA_PASSWORD=... bash mac.sh start
@@ -24,12 +26,14 @@ SAVED_QUESTIONS=
 [ -f "$SETTINGS" ] && . "$SETTINGS"
 
 ACTION=${1:-start}
-case "${2:-}" in
-  --lan) MODE=lan ;;
-  --local) MODE=local ;;
-  "") ;;
-  *) echo "Unknown option: $2 (use --lan or --local)"; exit 1 ;;
-esac
+if [ "$ACTION" = start ]; then
+  case "${2:-}" in
+    --lan) MODE=lan ;;
+    --local) MODE=local ;;
+    "") ;;
+    *) echo "Unknown option: $2 (use --lan or --local)"; exit 1 ;;
+  esac
+fi
 export GRAFANA_PASSWORD="${GRAFANA_PASSWORD:-${SAVED_PASSWORD:-doclens}}"
 export QUESTIONS_PER_USER="${QUESTIONS_PER_USER:-${SAVED_QUESTIONS:-15}}"
 
@@ -151,8 +155,26 @@ case "$ACTION" in
     need_docker
     $COMPOSE ps
     ;;
+  reset-password)
+    need_docker
+    if [ -z "${2:-}" ]; then echo "Usage: bash mac.sh reset-password someone@example.com"; exit 1; fi
+    $COMPOSE exec -T app python auth.py reset-password "$2"
+    ;;
+  reset-questions)
+    need_docker
+    $COMPOSE exec -T -e EMAIL="${2:-}" app python -c '
+import os, auth
+email = os.environ["EMAIL"].strip().lower()
+with auth.db() as conn:
+    if email:
+        n = conn.execute("UPDATE users SET questions_asked = 0 WHERE email = ?", (email,)).rowcount
+    else:
+        n = conn.execute("UPDATE users SET questions_asked = 0").rowcount
+print(f"Gave {n} account(s) their questions back.")
+'
+    ;;
   *)
-    echo "Usage: bash mac.sh start [--lan | --local] | stop | logs | status"
+    echo "Usage: bash mac.sh start [--lan | --local] | stop | logs | status | reset-questions [email] | reset-password <email>"
     exit 1
     ;;
 esac

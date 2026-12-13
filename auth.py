@@ -166,3 +166,32 @@ def signed_in_count() -> int:
         return conn.execute(
             "SELECT COUNT(DISTINCT user_id) FROM sessions WHERE created_at > ?", (oldest,)
         ).fetchone()[0]
+
+
+def reset_password(email: str) -> str | None:
+    """Gives an account a new random password and signs it out everywhere.
+
+    Returns the new password to pass on to its owner, or None if there is no such account.
+    """
+    password = secrets.token_urlsafe(9)
+    with db() as conn:
+        row = conn.execute("SELECT id FROM users WHERE email = ?", (email.strip().lower(),)).fetchone()
+        if row is None:
+            return None
+        conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(password), row["id"]))
+        conn.execute("DELETE FROM sessions WHERE user_id = ?", (row["id"],))
+    return password
+
+
+if __name__ == "__main__":
+    # For whoever runs the demo:  python auth.py reset-password someone@example.com
+    import sys
+
+    if len(sys.argv) == 3 and sys.argv[1] == "reset-password":
+        new_password = reset_password(sys.argv[2])
+        if new_password is None:
+            sys.exit(f"No account for {sys.argv[2]}")
+        print(f"New password for {sys.argv[2].strip().lower()}: {new_password}")
+        print("Give it to them; they can sign in with it straight away.")
+    else:
+        sys.exit("Usage: python auth.py reset-password <email>")

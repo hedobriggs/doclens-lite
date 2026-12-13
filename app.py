@@ -50,10 +50,16 @@ Rules:
 - Answer in one to three plain sentences. No bullet points or markdown.
 - After each fact, cite its page like [p. 2]. For a list, name the items in one
   sentence and cite the page they are on.
-- For a yes/no question, start with Yes or No. If the passages only mention the
-  thing as planned, in progress or partly done, say that instead of not found.
+- For a yes/no question, start with Yes or No, and give one answer only. If the
+  passages only mention the thing as planned, in progress or partly done, say that
+  instead of not found.
+- When asked what someone has, holds or has completed, leave out items that are
+  only planned or in progress, or name them separately as in progress. Only list
+  items of the kind the question asks for.
 - For questions about the first, earliest, last, latest or most recent item,
   compare the dates in the passages. Do not go by the order the items are listed.
+- For questions about now or the current one, use the item marked Present,
+  Current or Now, or else the one with the latest dates.
 - If the passages do not contain the answer, reply exactly: {not_found}
 
 Passages:
@@ -172,16 +178,83 @@ def words(text: str) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9£]+", text.lower()) if len(w) > 3 or w.isdigit()}
 
 
-def best_quote(passage: str, answer: str) -> str:
-    """The sentence of a passage that shares the most words with the answer."""
+NOW_WORDS = re.compile(r"\b(now|current|currently|present|today|latest)\b", re.I)
+# Phrases that say something isn't finished. Kept narrow on purpose: words like
+# "planned" or "expected" alone appear in plenty of finished, factual sentences.
+UNFINISHED = re.compile(
+    r"\b(in progress|in preparation|preparing for|pursuing|working towards|studying for|"
+    r"not yet|expected (in|by) \w+|due to (complete|finish))\b", re.I)
+YES_NO = re.compile(r"^\s*(is|are|was|were|do|does|did|has|have|had|can|could|will|would|should)\b", re.I)
+
+
+def best_quote(passage: str, answer: str, question: str = "") -> str:
+    """The sentence of a passage that shares the most words with the answer.
+
+    Words from the question count a little too, and for questions about now
+    a line marked Present/Current wins a tie over, say, an older date."""
     candidates = [c for c in re.split(r"(?<=[.!?])\s+|\n", passage) if c.strip()] or [passage]
     target = words(answer)
 
+    asked = words(question)
+    about_now = bool(NOW_WORDS.search(question))
+
     def score(candidate: str) -> float:
         found = words(candidate)
-        return len(found & target) - 0.01 * len(found - target)  # ties: the tighter one
+        value = len(found & target) + 0.3 * len(found & asked) - 0.01 * len(found - target)
+        if about_now and NOW_WORDS.search(candidate):
+            value += 1
+        return value
 
     return max(candidates, key=score).strip()
+
+
+# Only "mention"-style phrases: "does not include X" can be a real fact from the
+# document, but "does not mention X" means the answer isn't there.
+NOT_MENTIONED = re.compile(
+    r"\b(does not|doesn't|do not|don't) (mention|refer to)\b|\b(is|are) not mentioned\b|\bno mention of\b", re.I)
+
+
+def tidy_answer(answer: str, page_count: int) -> tuple[str, bool]:
+    """Cleans up what a small model sometimes writes around the real answer.
+
+    Returns the answer and whether it found something in the document.
+    - Keeps the first paragraph only: models sometimes add a second, contradictory
+      one ("No [p. 1]. ... \n\nYes, No. [p. 2]").
+    - Drops citations to pages the document doesn't have.
+    - An answer that says the document doesn't mention the thing is a clean
+      "not in the document" answer, without citations or quotes.
+    """
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", answer) if p.strip()]
+    answer = paragraphs[0] if paragraphs else answer.strip()
+    answer = re.sub(r"\s*\[p\.\s*(\d+)\]",
+                    lambda m: m.group(0) if 1 <= int(m.group(1)) <= page_count else "", answer)
+    if NOT_FOUND.lower() in answer.lower():
+        return NOT_FOUND, False
+    if NOT_MENTIONED.search(answer):
+        sentence = next(s for s in re.split(r"(?<=[.!?])\s+", answer) if NOT_MENTIONED.search(s))
+        sentence = re.sub(r"\s*\[p\.\s*\d+\]", "", sentence).strip()
+        sentence = re.sub(r"\b[Tt]he (passages?|text|context)\b", "The document", sentence)
+        sentence = re.sub(r"^(No|Yes)[,.]?\s*(?=The document)", "", sentence)
+        no = "No. " if re.match(r"\s*no\b", answer, re.I) else ""
+        return no + sentence[0].upper() + sentence[1:], False
+    return answer, True
+
+
+def check_unfinished_yes(question: str, answer: str, sources: list[dict]) -> str:
+    """Catches a "Yes" that its own evidence contradicts.
+
+    Small models often answer "Is X done?" with "Yes" while quoting a line that
+    says X is only in progress or planned. If the answer says Yes and the answer
+    or its quote says it isn't finished, answer No and show that line instead.
+    """
+    if not (YES_NO.search(question) and re.match(r"\s*yes\b", answer, re.I)):
+        return answer
+    for source in sources:
+        if UNFINISHED.search(source["text"]):
+            return f"No, not yet. The document says: \u201c{source['text']}\u201d [p. {source['page']}]."
+    if UNFINISHED.search(answer):
+        return "No, not yet. " + re.sub(r"^\s*yes[.,!]?\s*", "", answer, flags=re.I)
+    return answer
 
 
 # API -------------------------------------------------------------------------
@@ -318,20 +391,21 @@ def ask(body: Question, user=Depends(auth.current_user)):
     metrics.ANSWER_SECONDS.observe(time.perf_counter() - started)
     auth.count_question(user["id"])
 
-    found = NOT_FOUND.lower() not in answer.lower()
+    answer, found = tidy_answer(answer, len(doc.pages))
     metrics.QUESTIONS.labels("answered" if found else "not_found").inc()
     pages = cited_pages(answer) if found else []
     if found and not pages:
         # The model forgot to cite: point at the page whose sentence best matches.
-        best = max(passages, key=lambda c: len(words(best_quote(c.text, answer)) & words(answer)))
+        best = max(passages, key=lambda c: len(words(best_quote(c.text, answer, question)) & words(answer)))
         pages = [best.page]
     sources = {}
     for c in passages:
         if found and c.page in pages:
-            quote = best_quote(c.text, answer)
+            quote = best_quote(c.text, answer, question)
             if len(words(quote) & words(answer)) > len(words(sources.get(c.page, "")) & words(answer)):
                 sources[c.page] = quote
     sources = [{"page": page, "text": text} for page, text in sorted(sources.items())]
+    answer = check_unfinished_yes(question, answer, sources)
     answer_id = feedback.save_answer(user["id"], doc.name, question, answer, pages, sources, found)
     return {
         "answer_id": answer_id,

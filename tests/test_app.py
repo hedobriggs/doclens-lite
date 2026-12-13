@@ -200,3 +200,49 @@ def test_feedback_is_saved_changeable_and_private(client, monkeypatch):
     assert feedback.export(out) == 1
     text = out.getvalue()
     assert "How much notice?" in text and "incomplete" in text and "sam@example.com" in text
+
+
+def test_yes_that_its_quote_contradicts_becomes_no():
+    sources = [{"page": 2, "text": "Certified Widget Inspector: preparation in progress"}]
+    fixed = app.check_unfinished_yes("Are they a certified widget inspector?",
+                                     "Yes, they are a Certified Widget Inspector [p. 2].", sources)
+    assert fixed.startswith("No, not yet.") and "preparation in progress" in fixed and "[p. 2]" in fixed
+    # A real yes, a no, and a question that isn't yes/no are left alone.
+    done = [{"page": 1, "text": "Certified Widget Inspector, 2021"}]
+    assert app.check_unfinished_yes("Are they certified?", "Yes [p. 1].", done) == "Yes [p. 1]."
+    assert app.check_unfinished_yes("Are they certified?", "No [p. 2].", sources) == "No [p. 2]."
+    assert app.check_unfinished_yes("Which certifications?", "Yes [p. 2].", sources) == "Yes [p. 2]."
+
+
+def test_questions_about_now_prefer_the_present_line():
+    page = app.tidy("Experience\nEngineer | Acme Labs | Jan 2023 - Present\n"
+                    "Tester | Other Co | 2019 - 2022\nEducation\nMSc Physics, Acme Labs University, 2022")
+    quote = app.best_quote(page, "They work at Acme Labs [p. 1].", "Where do they work now?")
+    assert quote == "Engineer | Acme Labs | Jan 2023 - Present"
+
+
+def test_tidy_answer_cleans_mixed_and_impossible_answers():
+    garbled = "No, [p. 1]. The passage does not mention a PhD.\n\nYes, No. [p. 2]"
+    assert app.tidy_answer(garbled, 2) == ("No. The document does not mention a PhD.", False)
+    # A citation to a page the document doesn't have is dropped.
+    assert app.tidy_answer("They hold three certificates [p. 4].", 2) == ("They hold three certificates.", True)
+    assert app.tidy_answer("Two months [p. 3].", 3) == ("Two months [p. 3].", True)
+    assert app.tidy_answer(app.NOT_FOUND, 3) == (app.NOT_FOUND, False)
+    # "does not include" can be a real fact, so it keeps its citation.
+    assert app.tidy_answer("The rent does not include bills [p. 2].", 3) == ("The rent does not include bills [p. 2].", True)
+
+
+def test_not_mentioned_answer_has_no_sources(client, monkeypatch):
+    monkeypatch.setattr(app, "generate_answer", lambda q, p: "No [p. 1]. The text does not mention a gym.\n\nYes [p. 2].")
+    client.post("/api/sample")
+    data = client.post("/api/ask", json={"question": "Is there a gym?"}).json()
+    assert data["answer"] == "No. The document does not mention a gym."
+    assert data["pages"] == [] and data["sources"] == []
+
+
+def test_admin_password_reset(client):
+    assert app.auth.reset_password("nobody@example.com") is None
+    new = app.auth.reset_password("SAM@example.com")
+    assert client.get("/api/me").status_code == 401  # old sign-ins end
+    assert client.post("/api/login", json={"email": "sam@example.com", "password": "correct horse"}).status_code == 401
+    assert client.post("/api/login", json={"email": "sam@example.com", "password": new}).status_code == 200
