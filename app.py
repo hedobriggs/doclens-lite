@@ -4,7 +4,8 @@ The whole pipeline lives in this file:
   1. read    - pull the text out of every PDF page
   2. chunk   - split each page into small overlapping passages
   3. embed   - turn each passage into a vector with a local Ollama model
-  4. search  - find the passages closest to the question
+  4. search  - find the passages closest to the question (short documents
+               are given to the LLM whole, page by page, instead)
   5. answer  - ask a local LLM to answer from those passages only, citing pages
 
 Accounts live in auth.py and Prometheus metrics in metrics.py.
@@ -33,6 +34,10 @@ EMBED_MODEL = os.getenv("EMBED_MODEL", "nomic-embed-text")
 CHUNK_SIZE = 700  # characters per passage
 CHUNK_OVERLAP = 150  # characters shared by neighbouring passages
 TOP_K = 4  # passages given to the LLM
+# Documents up to this many characters (about 2-3 pages) are sent whole, so
+# questions that need the whole picture ("the first job", "the latest date")
+# aren't answered from a few passages that happened to match.
+WHOLE_DOCUMENT_CHARS = int(os.getenv("WHOLE_DOCUMENT_CHARS", "8000"))
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "10"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 SAMPLE_PDF = os.path.join(HERE, "samples", "tenancy-agreement.pdf")
@@ -41,8 +46,13 @@ NOT_FOUND = "I could not find this in the document."
 PROMPT = """You answer questions about a document using ONLY the passages below.
 Each passage starts with its page number.
 Rules:
-- Answer in one to three plain sentences.
-- After each fact, cite its page like [p. 2].
+- Answer in one to three plain sentences. No bullet points or markdown.
+- After each fact, cite its page like [p. 2]. For a list, name the items in one
+  sentence and cite the page they are on.
+- For a yes/no question, start with Yes or No. If the passages only mention the
+  thing as planned, in progress or partly done, say that instead of not found.
+- For questions about the first, earliest, last, latest or most recent item,
+  compare the dates in the passages. Do not go by the order the items are listed.
 - If the passages do not contain the answer, reply exactly: {not_found}
 
 Passages:
@@ -61,8 +71,8 @@ class Chunk:
 class Document:
     """The PDF a user has loaded, kept in memory."""
 
-    def __init__(self, name: str, chunks: list[Chunk], vectors: np.ndarray) -> None:
-        self.name, self.chunks, self.vectors = name, chunks, vectors
+    def __init__(self, name: str, pages: list[str], chunks: list[Chunk], vectors: np.ndarray) -> None:
+        self.name, self.pages, self.chunks, self.vectors = name, pages, chunks, vectors
 
 
 documents: dict[int, Document] = {}  # user id -> their current PDF
@@ -81,7 +91,17 @@ app = FastAPI(title="DocLens Lite", lifespan=lifespan)
 # 1. read ---------------------------------------------------------------------
 def read_pages(pdf_bytes: bytes) -> list[str]:
     reader = PdfReader(io.BytesIO(pdf_bytes))
-    return [re.sub(r"\s+", " ", page.extract_text() or "").strip() for page in reader.pages]
+    return [tidy(page.extract_text() or "") for page in reader.pages]
+
+
+def tidy(text: str) -> str:
+    """Squeeze spaces but keep line breaks between list items and headings.
+
+    A line that starts with a lower-case letter carries on the sentence above
+    (the PDF just wrapped it), so it is joined back on.
+    """
+    lines = (re.sub(r"[^\S\n]+", " ", line).strip() for line in text.splitlines())
+    return re.sub(r"\n(?=[a-z(])", " ", "\n".join(line for line in lines if line))
 
 
 # 2. chunk --------------------------------------------------------------------
@@ -117,6 +137,13 @@ def search(doc: Document, question: str, k: int = TOP_K) -> list[Chunk]:
     return [doc.chunks[i] for i in sorted(best)]  # keep reading order
 
 
+def passages_for(doc: Document, question: str) -> list[Chunk]:
+    """The whole document when it is short, otherwise the closest passages."""
+    if sum(len(page) for page in doc.pages) <= WHOLE_DOCUMENT_CHARS:
+        return [Chunk(page=n, text=text) for n, text in enumerate(doc.pages, start=1) if text]
+    return search(doc, question)
+
+
 # 5. answer -------------------------------------------------------------------
 def generate_answer(question: str, passages: list[Chunk]) -> str:
     context = "\n\n".join(f"[p. {c.page}] {c.text}" for c in passages)
@@ -145,9 +172,14 @@ def words(text: str) -> set[str]:
 
 def best_quote(passage: str, answer: str) -> str:
     """The sentence of a passage that shares the most words with the answer."""
-    sentences = re.split(r"(?<=[.!?])\s+", passage)
+    candidates = [c for c in re.split(r"(?<=[.!?])\s+|\n", passage) if c.strip()] or [passage]
     target = words(answer)
-    return max(sentences, key=lambda sentence: len(words(sentence) & target)).strip()
+
+    def score(candidate: str) -> float:
+        found = words(candidate)
+        return len(found & target) - 0.01 * len(found - target)  # ties: the tighter one
+
+    return max(candidates, key=score).strip()
 
 
 # API -------------------------------------------------------------------------
@@ -233,7 +265,7 @@ def load_pdf(user_id: int, name: str, pdf_bytes: bytes) -> dict:
     except httpx.HTTPError:
         metrics.UPLOADS.labels("failed").inc()
         raise HTTPException(502, "The model is not reachable. Is Ollama running?")
-    documents[user_id] = Document(name, chunks, vectors)
+    documents[user_id] = Document(name, pages, chunks, vectors)
     metrics.UPLOADS.labels("ok").inc()
     metrics.seen(user_id)
     return {"name": name, "pages": len(pages), "passages": len(chunks)}
@@ -270,7 +302,7 @@ def ask(body: Question, user=Depends(auth.current_user)):
 
     started = time.perf_counter()
     try:
-        passages = search(doc, question)
+        passages = passages_for(doc, question)
         answer = generate_answer(question, passages)
     except httpx.HTTPError:
         metrics.QUESTIONS.labels("error").inc()
@@ -281,6 +313,10 @@ def ask(body: Question, user=Depends(auth.current_user)):
     found = NOT_FOUND.lower() not in answer.lower()
     metrics.QUESTIONS.labels("answered" if found else "not_found").inc()
     pages = cited_pages(answer) if found else []
+    if found and not pages:
+        # The model forgot to cite: point at the page whose sentence best matches.
+        best = max(passages, key=lambda c: len(words(best_quote(c.text, answer)) & words(answer)))
+        pages = [best.page]
     sources = {}
     for c in passages:
         if found and c.page in pages:

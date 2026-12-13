@@ -55,6 +55,8 @@ It checks that Docker and Ollama are running, downloads `llama3.2` and `nomic-em
 - Grafana: **http://localhost:3000** (user `admin`, password `doclens`)
 - Prometheus: **http://localhost:9090**
 
+Each account can ask 15 questions. To change that, for example to 10, run `QUESTIONS_PER_USER=10 bash mac.sh start` (it's remembered, and accounts that already exist get the new limit too).
+
 `bash mac.sh stop` stops it (accounts and charts are kept), `bash mac.sh logs` shows the app's log, and `bash mac.sh status` shows what is running. By default everything is only reachable from the Mac itself.
 
 On a Mac, the CPU and memory panels in Grafana show Docker's small Linux machine, not the whole Mac, and the GPU panels stay empty.
@@ -129,6 +131,7 @@ Metrics are served on http://localhost:9100/metrics. Point your own Prometheus a
 
 RunPod runs one container per pod, so this repo also publishes a single image with everything inside (Ollama, the app, Prometheus and Grafana): `ghcr.io/hedobriggs/doclens-lite:latest`, built from [`runpod/Dockerfile`](runpod/Dockerfile). On a GPU, answers come back much faster than on a laptop CPU.
 
+0. If the image is private (new GitHub packages are), RunPod can't download it. Either make it public: on GitHub open your profile, **Packages → doclens-lite → Package settings → Change visibility → Public**. Or keep it private and give RunPod a key: create a GitHub token (classic) with only `read:packages`, then in RunPod go to **Settings → Container Registry Authentication → Add Credential** and enter your GitHub user name and that token.
 1. Sign in at [runpod.io](https://www.runpod.io) and add some credit.
 2. Go to **Pods** and click **Deploy**.
 3. Pick a GPU with 16 GB of memory or more. An **RTX A5000** (24 GB) was about $0.27 an hour when this was written, so a 72-hour run is roughly $20. See [current prices](https://www.runpod.io/pricing).
@@ -137,7 +140,7 @@ RunPod runs one container per pod, so this repo also publishes a single image wi
    - **Expose HTTP Ports**: `8000,3000,9090`
    - **Container Disk**: `20` GB
    - **Volume Disk**: `10` GB, mounted at `/workspace` (keeps models, accounts and monitoring data across restarts)
-   - **Environment Variables**: `GRAFANA_PASSWORD` = a long password only you know. Optional: `QUESTIONS_PER_USER` (default 25).
+   - **Environment Variables**: `GRAFANA_PASSWORD` = a long password only you know. Optional: `QUESTIONS_PER_USER` (default 15).
 5. Click **Deploy On-Demand**.
 6. Open the pod's **Logs**. The first start downloads the models (a minute or two). Wait for `DocLens Lite is ready on port 8000`.
 7. Click **Connect**:
@@ -236,7 +239,7 @@ scripts/                       sample PDF, dashboard, screenshots and the image 
 | `OLLAMA_URL` | `http://localhost:11434` | Where Ollama runs |
 | `CHAT_MODEL` | `llama3.2` | The model that writes answers |
 | `EMBED_MODEL` | `nomic-embed-text` | The model that embeds passages |
-| `QUESTIONS_PER_USER` | `25` | Questions each account can ask |
+| `QUESTIONS_PER_USER` | `15` | Questions each account can ask |
 | `ALLOW_SIGNUPS` | `true` | Set to `false` to stop new accounts |
 | `MAX_UPLOAD_MB` | `10` | Largest PDF accepted |
 | `DB_PATH` | `data/doclens.db` | The SQLite file for accounts |

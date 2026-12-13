@@ -56,7 +56,7 @@
   }
   form.ask input:focus { outline: 2px solid var(--brass); border-color: var(--brass); }
   .question { font-size: 15px; color: var(--ink-soft); margin: 0 0 6px; }
-  .answer { font-size: 22px; line-height: 1.45; margin: 0 0 14px; }
+  .answer { font-size: 22px; line-height: 1.45; margin: 0 0 14px; white-space: pre-line; }
   .cite {
     display: inline-block; font-size: 15px; font-weight: 600;
     background: var(--brass-soft); color: #6d5321; border-radius: 6px; padding: 0 7px; margin: 0 1px 0 4px;
@@ -68,7 +68,7 @@
   }
   .source b { display: block; font-size: 13px; color: #6d5321; margin-bottom: 2px; }
   .error { color: #9b2c1f; }
-  .hidden { display: none; }
+  .hidden { display: none !important; }
   .userbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: -16px 0 22px; font-size: 15px; color: var(--ink-soft); }
   .linklike { background: none; border: none; color: var(--ink); padding: 0; font-weight: 600; font-size: 15px; text-decoration: underline; text-underline-offset: 3px; }
   form.auth { display: grid; gap: 12px; max-width: 420px; }
@@ -86,14 +86,14 @@
 
   <section class="card hidden" id="auth-card">
     <div class="step">Sign in to try it</div>
-    <form class="auth" id="auth">
+    <form class="auth" id="auth" novalidate>
       <input id="email" type="email" placeholder="Email" autocomplete="email" required>
       <input id="password" type="password" placeholder="Password (8+ characters)" autocomplete="current-password" minlength="8" required>
       <div class="row">
         <button id="login-btn" type="submit">Sign in</button>
         <button class="secondary" id="signup-btn" type="button">Create account</button>
       </div>
-      <p class="muted" id="auth-status">Each account gets a limited number of questions on this demo.</p>
+      <p class="muted" id="auth-status" aria-live="polite">Each account gets a limited number of questions on this demo.</p>
     </form>
   </section>
 
@@ -171,21 +171,40 @@ async function refreshUser() {
   try { showUser(await call("/api/me")); } catch { showSignIn(); }
 }
 
-async function authenticate(url) {
+function authError(message) {
+  $("auth-status").innerHTML = `<span class="error">${escapeHtml(message)}</span>`;
+}
+
+// Say what is wrong in the page itself, not only in the browser's small pop-up.
+function formProblem() {
+  for (const id of ["email", "password"]) {
+    if (!$(id).checkValidity()) {
+      return id === "email" ? "Enter a valid email address." : "Use a password of at least 8 characters.";
+    }
+  }
+  return null;
+}
+
+async function authenticate(url, working) {
+  const problem = formProblem();
+  if (problem) { authError(problem); return; }
   const body = JSON.stringify({ email: $("email").value, password: $("password").value });
+  $("login-btn").disabled = $("signup-btn").disabled = true;
+  $("auth-status").textContent = working;
   try {
     await call(url, { method: "POST", headers: { "Content-Type": "application/json" }, body });
     $("password").value = "";
-    await refreshUser();
+    const me = await call("/api/me");
+    showUser(me);
   } catch (e) {
-    $("auth-status").innerHTML = `<span class="error">${escapeHtml(e.message)}</span>`;
+    authError(e instanceof TypeError ? "Could not reach DocLens. Is it still running?" : e.message);
+  } finally {
+    $("login-btn").disabled = $("signup-btn").disabled = false;
   }
 }
 
-$("auth").addEventListener("submit", (event) => { event.preventDefault(); authenticate("/api/login"); });
-$("signup-btn").addEventListener("click", () => {
-  if ($("auth").reportValidity()) authenticate("/api/signup");
-});
+$("auth").addEventListener("submit", (event) => { event.preventDefault(); authenticate("/api/login", "Signing you in…"); });
+$("signup-btn").addEventListener("click", () => authenticate("/api/signup", "Creating your account…"));
 $("logout").addEventListener("click", async () => { await call("/api/logout", { method: "POST" }); location.reload(); });
 
 async function loadDocument(request) {
@@ -230,7 +249,9 @@ $("ask").addEventListener("submit", async (event) => {
     });
     questionsLeft = data.questions_left;
     $("who").textContent = $("who").textContent.replace(/\d+ questions left/, `${questionsLeft} questions left`);
-    $("answer").innerHTML = escapeHtml(data.answer).replace(/\[p\.\s*(\d+)\]/g, '<span class="cite">p. $1</span>');
+    // Show list items the model writes as "* item" or "- item" as bullets.
+    const answer = data.answer.replace(/^\s*[*-]\s+/gm, "• ").replace(/\s+[*]\s+(?=[A-Z])/g, "\n• ");
+    $("answer").innerHTML = escapeHtml(answer).replace(/\[p\.\s*(\d+)\]/g, '<span class="cite">p. $1</span>');
     if (data.sources.length) {
       $("sources").innerHTML = '<div class="sources-title">From the document</div>' + data.sources
         .map((s) => `<div class="source"><b>Page ${s.page}</b>“${escapeHtml(s.text)}”</div>`)

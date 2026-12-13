@@ -124,3 +124,34 @@ def test_chunks_overlap_and_keep_page_numbers():
     chunks = app.split_into_chunks(["a" * 1500, "short page"])
     assert [c.page for c in chunks] == [1, 1, 1, 2]
     assert all(len(c.text) <= app.CHUNK_SIZE for c in chunks)
+
+
+def test_short_document_is_read_whole_and_long_one_is_searched(client, monkeypatch):
+    seen = {}
+
+    def fake_llm(question, passages):
+        seen["pages"] = [p.page for p in passages]
+        return app.NOT_FOUND
+
+    monkeypatch.setattr(app, "generate_answer", fake_llm)
+    client.post("/api/sample")
+    client.post("/api/ask", json={"question": "What was the first thing agreed?"})
+    assert seen["pages"] == [1, 2, 3]  # every page, once
+
+    monkeypatch.setattr(app, "WHOLE_DOCUMENT_CHARS", 100)
+    client.post("/api/ask", json={"question": "What was the first thing agreed?"})
+    assert len(seen["pages"]) == app.TOP_K
+
+
+def test_list_lines_stay_apart_and_wrapped_lines_join():
+    text = app.tidy("Skills\nFirst tool\nSecond tool  with  spaces\nA sentence that\nwraps here.")
+    assert text == "Skills\nFirst tool\nSecond tool with spaces\nA sentence that wraps here."
+    assert app.best_quote(text, "They use the Second tool [p. 1].") == "Second tool with spaces"
+
+
+def test_answer_without_citation_still_gets_a_source(client, monkeypatch):
+    monkeypatch.setattr(app, "generate_answer", lambda q, p: "You need the landlord's written permission to keep pets.")
+    client.post("/api/sample")
+    data = client.post("/api/ask", json={"question": "Can I keep a cat?"}).json()
+    assert data["pages"] == [2]
+    assert "written permission" in data["sources"][0]["text"]
