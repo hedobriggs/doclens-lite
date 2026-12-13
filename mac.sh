@@ -9,6 +9,8 @@
 # --lan and --local are remembered, so a plain "bash mac.sh start" (and the
 # automatic deploy) keeps whichever you chose last.
 # To change the Grafana/Prometheus password: GRAFANA_PASSWORD=... bash mac.sh start
+# To change how many questions each account gets: QUESTIONS_PER_USER=10 bash mac.sh start
+# (both are remembered too).
 set -e
 cd "$(dirname "$0")"
 OLLAMA=http://localhost:11434
@@ -18,6 +20,7 @@ export DOCLENS_SETTINGS_DIR="$HOME/.doclens-lite"
 SETTINGS="$DOCLENS_SETTINGS_DIR/settings"
 MODE=local
 SAVED_PASSWORD=
+SAVED_QUESTIONS=
 [ -f "$SETTINGS" ] && . "$SETTINGS"
 
 ACTION=${1:-start}
@@ -28,6 +31,7 @@ case "${2:-}" in
   *) echo "Unknown option: $2 (use --lan or --local)"; exit 1 ;;
 esac
 export GRAFANA_PASSWORD="${GRAFANA_PASSWORD:-${SAVED_PASSWORD:-doclens}}"
+export QUESTIONS_PER_USER="${QUESTIONS_PER_USER:-${SAVED_QUESTIONS:-15}}"
 
 COMPOSE="docker compose -f docker-compose.yml -f docker-compose.mac.yml"
 [ "$MODE" = lan ] && COMPOSE="$COMPOSE -f docker-compose.lan.yml"
@@ -44,7 +48,7 @@ case "$ACTION" in
   start)
     need_docker
     mkdir -p "$DOCLENS_SETTINGS_DIR"
-    printf 'MODE=%q\nSAVED_PASSWORD=%q\n' "$MODE" "$GRAFANA_PASSWORD" > "$SETTINGS"
+    printf 'MODE=%q\nSAVED_PASSWORD=%q\nSAVED_QUESTIONS=%q\n' "$MODE" "$GRAFANA_PASSWORD" "$QUESTIONS_PER_USER" > "$SETTINGS"
     chmod 600 "$SETTINGS"
 
     if ! curl -s "$OLLAMA/api/tags" > /dev/null; then
@@ -131,6 +135,7 @@ case "$ACTION" in
       echo "  Prometheus: http://localhost:9090"
       echo "Only this Mac can open these. To open them to your Wi-Fi: bash mac.sh start --lan"
     fi
+    echo "Each account can ask $QUESTIONS_PER_USER questions (change it with QUESTIONS_PER_USER=10 bash mac.sh start)."
     echo "Answers take about half a minute on an Intel Mac. Stop it with: bash mac.sh stop"
     ;;
   stop)

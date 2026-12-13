@@ -34,7 +34,7 @@ services:
     environment:
       OLLAMA_URL: http://ollama:11434
       DB_PATH: /data/doclens.db
-      QUESTIONS_PER_USER: ${QUESTIONS_PER_USER:-25}
+      QUESTIONS_PER_USER: ${QUESTIONS_PER_USER:-15}
     volumes:
       - appdata:/data
     depends_on:

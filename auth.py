@@ -14,7 +14,7 @@ import time
 from fastapi import HTTPException, Request
 
 DB_PATH = os.getenv("DB_PATH", "data/doclens.db")
-QUESTIONS_PER_USER = int(os.getenv("QUESTIONS_PER_USER", "25"))
+QUESTIONS_PER_USER = int(os.getenv("QUESTIONS_PER_USER", "15"))
 ALLOW_SIGNUPS = os.getenv("ALLOW_SIGNUPS", "true").lower() == "true"
 SESSION_COOKIE = "doclens_session"
 SESSION_DAYS = 7
