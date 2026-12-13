@@ -191,22 +191,46 @@ async function refreshUser() {
 }
 
 function authError(message) {
+  $("auth-status").className = "muted";
   $("auth-status").innerHTML = `<span class="error">${escapeHtml(message)}</span>`;
 }
 
-// Say what is wrong in the page itself, not only in the browser's small pop-up.
-function formProblem() {
-  for (const id of ["email", "password"]) {
-    if (!$(id).checkValidity()) {
-      return id === "email" ? "Enter a valid email address." : "Use a password of at least 8 characters.";
-    }
+function authHint(message) {
+  $("auth-status").className = "muted";
+  $("auth-status").textContent = message;
+}
+
+// Check the form before sending it. Empty fields get a friendly hint, not an
+// error; only something typed that can't work is shown in red.
+function formReady(creating) {
+  const email = $("email").value.trim();
+  const password = $("password").value;
+  if (!email) {
+    $("email").focus();
+    authHint(creating ? "Enter your email and a password (8+ characters) to create an account."
+                      : "Enter your email and password to sign in.");
+    return false;
   }
-  return null;
+  if (!$("email").checkValidity()) {
+    $("email").focus();
+    authError("That email address doesn't look right.");
+    return false;
+  }
+  if (!password) {
+    $("password").focus();
+    authHint(creating ? "Now choose a password (8+ characters)." : "Now enter your password.");
+    return false;
+  }
+  if (creating && password.length < 8) {
+    $("password").focus();
+    authError("Use a password of at least 8 characters.");
+    return false;
+  }
+  return true;
 }
 
 async function authenticate(url, working) {
-  const problem = formProblem();
-  if (problem) { authError(problem); return; }
+  if (!formReady(url.endsWith("signup"))) return;
   const body = JSON.stringify({ email: $("email").value, password: $("password").value });
   $("login-btn").disabled = $("signup-btn").disabled = true;
   $("auth-status").textContent = working;
