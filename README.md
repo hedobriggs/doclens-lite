@@ -55,7 +55,7 @@ It checks that Docker and Ollama are running, downloads `llama3.2` and `nomic-em
 - Grafana: **http://localhost:3000** (user `admin`, password `doclens`)
 - Prometheus: **http://localhost:9090**
 
-Each account can ask 15 questions. To change that, for example to 10, run `QUESTIONS_PER_USER=10 bash mac.sh start` (it's remembered, and accounts that already exist get the new limit too). To give accounts their questions back, run `bash mac.sh reset-questions` (everyone) or `bash mac.sh reset-questions you@example.com` (one account).
+Each account can ask 15 questions. To change that, for example to 10, run `QUESTIONS_PER_USER=10 bash mac.sh start` (it's remembered, and accounts that already exist get the new limit too). To give accounts their questions back, run `bash mac.sh reset-questions` (everyone) or `bash mac.sh reset-questions you@example.com` (one account). If someone forgets their password, `bash mac.sh reset-password them@example.com` prints a new one to give them (on RunPod: `cd /app && DB_PATH=/workspace/doclens/doclens.db /venv/bin/python auth.py reset-password them@example.com` in the web terminal).
 
 `bash mac.sh stop` stops it (accounts and charts are kept), `bash mac.sh logs` shows the app's log, and `bash mac.sh status` shows what is running. By default everything is only reachable from the Mac itself.
 
@@ -289,7 +289,7 @@ GitHub Actions also:
 
 ## Limits
 
-This is a learning project, kept small on purpose. Documents are held in memory (one per user) and are gone after a restart. There is no email verification or password reset, scanned PDFs aren't read (no OCR), and a 3B model can still get things wrong, which is why every answer shows its source sentence so you can check it.
+This is a learning project, kept small on purpose. Documents are held in memory (one per user) and are gone after a restart. There is no email verification or self-service password reset (whoever runs it can set a new password with `auth.py reset-password`), scanned PDFs aren't read (no OCR), and a 3B model can still get things wrong, which is why every answer shows its source sentence so you can check it.
 
 ## License
 

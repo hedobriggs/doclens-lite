@@ -238,3 +238,11 @@ def test_not_mentioned_answer_has_no_sources(client, monkeypatch):
     data = client.post("/api/ask", json={"question": "Is there a gym?"}).json()
     assert data["answer"] == "No. The document does not mention a gym."
     assert data["pages"] == [] and data["sources"] == []
+
+
+def test_admin_password_reset(client):
+    assert app.auth.reset_password("nobody@example.com") is None
+    new = app.auth.reset_password("SAM@example.com")
+    assert client.get("/api/me").status_code == 401  # old sign-ins end
+    assert client.post("/api/login", json={"email": "sam@example.com", "password": "correct horse"}).status_code == 401
+    assert client.post("/api/login", json={"email": "sam@example.com", "password": new}).status_code == 200
