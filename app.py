@@ -175,7 +175,12 @@ def cited_pages(answer: str) -> list[int]:
 
 
 def words(text: str) -> set[str]:
-    return {w for w in re.findall(r"[a-z0-9£]+", text.lower()) if len(w) > 3 or w.isdigit()}
+    """The words that carry meaning: longer words, numbers, and short terms
+    written with capitals (MSc, PhD, AWS) that would otherwise be dropped."""
+    found = {w.lower() for w in re.findall(r"[A-Za-z0-9£]+", text)
+             if len(w) > 3 or w.isdigit() or (len(w) > 1 and any(ch.isupper() for ch in w[1:]))
+             or (len(w) > 1 and w.isupper())}
+    return found
 
 
 NOW_WORDS = re.compile(r"\b(now|current|currently|present|today|latest)\b", re.I)
@@ -187,11 +192,17 @@ UNFINISHED = re.compile(
 YES_NO = re.compile(r"^\s*(is|are|was|were|do|does|did|has|have|had|can|could|will|would|should)\b", re.I)
 
 
-def best_quote(passage: str, answer: str, question: str = "") -> str:
-    """The sentence of a passage that shares the most words with the answer.
+# A line with a year or month is usually the specific record of something (an
+# entry in a list, a dated clause), not a summary that mentions it in passing.
+DATED = re.compile(r"\b(19|20)\d{2}\b|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.? (19|20)\d{2}\b", re.I)
 
-    Words from the question count a little too, and for questions about now
-    a line marked Present/Current wins a tie over, say, an older date."""
+
+def scored_quote(passage: str, answer: str, question: str = "") -> tuple[str, float]:
+    """The sentence of a passage that best supports the answer, and its score.
+
+    Shared words with the answer count most, words from the question a little.
+    For questions about now a line marked Present/Current wins, and a dated
+    line wins a tie over a summary line that says the same thing."""
     candidates = [c for c in re.split(r"(?<=[.!?])\s+|\n", passage) if c.strip()] or [passage]
     target = words(answer)
 
@@ -200,12 +211,80 @@ def best_quote(passage: str, answer: str, question: str = "") -> str:
 
     def score(candidate: str) -> float:
         found = words(candidate)
-        value = len(found & target) + 0.3 * len(found & asked) - 0.01 * len(found - target)
+        shared = len(found & target)
+        value = shared + 0.3 * len(found & asked) - 0.01 * len(found - target)
         if about_now and NOW_WORDS.search(candidate):
             value += 1
+        if shared and DATED.search(candidate):
+            value += 0.5
         return value
 
-    return max(candidates, key=score).strip()
+    best = max(candidates, key=score)
+    return best.strip(), score(best)
+
+
+def best_quote(passage: str, answer: str, question: str = "") -> str:
+    return scored_quote(passage, answer, question)[0]
+
+
+def better_page(passages: list[Chunk], answer: str, question: str, page: int) -> int:
+    """When an answer cites one page but another page has a clearly better line
+    for it (say the dated education entry instead of a summary that mentions the
+    degree in passing), the better page."""
+    best = {}
+    for c in passages:
+        quote, score = scored_quote(c.text, answer, question)
+        if score > best.get(c.page, (None, float("-inf")))[1]:
+            best[c.page] = (quote, score)
+    if page not in best:
+        return page
+    top = max(best, key=lambda p: best[p][1])
+    return top if best[top][1] >= best[page][1] + 0.25 else page
+
+
+# Words that don't say what a question is about.
+QUESTION_WORDS = set("""
+a an the of in on at to for and or any some with by from as this that these those there
+do does did is are was were be been has have had can could will would should may might
+they them their he him his she her it its you your we our i me my one ones
+what which who whom whose when where why how hold holds held own owns got get mention mentioned
+person candidate applicant document text file cv
+""".split())
+
+
+def key_terms(question: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", question.lower()) if w not in QUESTION_WORDS and len(w) > 1}
+
+
+def mentions(text: str, term: str) -> bool:
+    text = text.lower()
+    if re.search(rf"\b{re.escape(term)}", text):
+        return True
+    return len(term) > 6 and term[:6] in text  # certified / certification
+
+
+def check_unrelated_no(question: str, answer: str, sources: list[dict]) -> str | None:
+    """Catches a "No" whose evidence has nothing to do with the question.
+
+    Asked "Do they have a PhD?", a small model may answer "No [p. 2]" and the
+    best line it can point at is about something else. If neither the answer nor
+    its quotes mention any of the question's key terms, the honest answer is that
+    the document doesn't mention it. Returns that answer, or None to keep it."""
+    if not (YES_NO.search(question) and re.match(r"\s*no\b", answer, re.I)):
+        return None
+    terms = key_terms(question)
+    if not terms:
+        return None
+    rest = re.sub(r"^\s*no\b[.,!]?", "", answer, flags=re.I)
+    evidence = [rest] + [s["text"] for s in sources]
+    if any(mentions(text, term) for text in evidence for term in terms):
+        return None
+    m = re.match(r"\s*\w+\s+(?:they|he|she|it|you|we|the \w+)\s+"
+                 r"(?:have|has|hold|holds|own|owns|possess|possesses|mention|mentions)\s+(.+?)[?.!\s]*$",
+                 question, re.I)
+    if m:
+        return f"No, the document doesn't mention {m.group(1)}."
+    return "No, the document doesn't say."
 
 
 # Only "mention"-style phrases: "does not include X" can be a real fact from the
@@ -392,12 +471,18 @@ def ask(body: Question, user=Depends(auth.current_user)):
     auth.count_question(user["id"])
 
     answer, found = tidy_answer(answer, len(doc.pages))
-    metrics.QUESTIONS.labels("answered" if found else "not_found").inc()
     pages = cited_pages(answer) if found else []
     if found and not pages:
         # The model forgot to cite: point at the page whose sentence best matches.
         best = max(passages, key=lambda c: len(words(best_quote(c.text, answer, question)) & words(answer)))
         pages = [best.page]
+    if len(pages) == 1:
+        # The model cited a page that mentions the thing in passing: move the
+        # citation to the page with the specific line.
+        moved = better_page(passages, answer, question, pages[0])
+        if moved != pages[0]:
+            answer = re.sub(rf"\[p\.\s*{pages[0]}\]", f"[p. {moved}]", answer)
+            pages = [moved]
     sources = {}
     for c in passages:
         if found and c.page in pages:
@@ -405,7 +490,11 @@ def ask(body: Question, user=Depends(auth.current_user)):
             if len(words(quote) & words(answer)) > len(words(sources.get(c.page, "")) & words(answer)):
                 sources[c.page] = quote
     sources = [{"page": page, "text": text} for page, text in sorted(sources.items())]
+    unrelated = check_unrelated_no(question, answer, sources) if found else None
+    if unrelated:
+        answer, found, pages, sources = unrelated, False, [], []
     answer = check_unfinished_yes(question, answer, sources)
+    metrics.QUESTIONS.labels("answered" if found else "not_found").inc()
     answer_id = feedback.save_answer(user["id"], doc.name, question, answer, pages, sources, found)
     return {
         "answer_id": answer_id,

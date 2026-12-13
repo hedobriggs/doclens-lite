@@ -246,3 +246,39 @@ def test_admin_password_reset(client):
     assert client.get("/api/me").status_code == 401  # old sign-ins end
     assert client.post("/api/login", json={"email": "sam@example.com", "password": "correct horse"}).status_code == 401
     assert client.post("/api/login", json={"email": "sam@example.com", "password": new}).status_code == 200
+
+
+def test_words_keep_short_capitalised_terms():
+    assert {"msc", "phd", "aws"} <= app.words("An MSc, a PhD and AWS")
+    assert "and" not in app.words("An MSc, a PhD and AWS")
+
+
+def test_unrelated_no_becomes_not_mentioned():
+    unrelated = [{"page": 2, "text": "Delivered Tier 1/2 support for Azure customers."}]
+    assert app.check_unrelated_no("Do they have a PhD?", "No, [p. 2].", unrelated) == \
+        "No, the document doesn't mention a PhD."
+    assert app.check_unrelated_no("Is the deposit refundable?", "No [p. 3].", unrelated) == \
+        "No, the document doesn't say."
+    # The answer or its quote is about the thing asked: keep it.
+    assert app.check_unrelated_no("Do they have a PhD?", "No, they have an MSc, not a PhD [p. 1].", unrelated) is None
+    related = [{"page": 3, "text": "The deposit is not refundable after move-in."}]
+    assert app.check_unrelated_no("Is the deposit refundable?", "No [p. 3].", related) is None
+    # Only for No answers to yes/no questions.
+    assert app.check_unrelated_no("Do they have a PhD?", "Yes [p. 2].", unrelated) is None
+    assert app.check_unrelated_no("What degree do they have?", "No degree [p. 2].", unrelated) is None
+
+
+def test_citation_moves_to_the_specific_line():
+    passages = [
+        app.Chunk(page=1, text="Engineer with cloud experience. Brings a security mindset supported by an MSc in Cybersecurity."),
+        app.Chunk(page=2, text="EDUCATION\nMSc Cybersecurity, University of Wolverhampton, 2024"),
+    ]
+    answer = "They hold an MSc in Cybersecurity [p. 1]."
+    assert app.better_page(passages, answer, "What master's degree do they have?", 1) == 2
+    # A page that is already the best stays.
+    assert app.better_page(passages, "They hold an MSc in Cybersecurity [p. 2].", "Which degree?", 2) == 2
+
+
+def test_dated_line_wins_a_tie():
+    passage = "Supported by an MSc in Cybersecurity.\nMSc Cybersecurity, University of Wolverhampton, 2024"
+    assert app.best_quote(passage, "They hold an MSc in Cybersecurity.", "What master's degree?").endswith("2024")
