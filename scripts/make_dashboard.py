@@ -80,6 +80,32 @@ stat("Median answer time", "histogram_quantile(0.5, sum by (le) (increase(doclen
 stat("Errors", 'round(sum(increase(doclens_questions_total{result="error"}[$__range])) + sum(increase(doclens_uploads_total{result="failed"}[$__range])))', color=RED, width=6)
 stat("App up", 'up{job="doclens"}', "none", GREEN, "1 = Prometheus can reach the app", width=6)
 
+# Row 3: were the answers right? (people's thumbs up/down under each answer)
+VOTES = 'sum(doclens_feedback_votes)'
+stat("Marked correct", f'100 * sum(doclens_feedback_votes{{vote="up"}}) / clamp_min({VOTES}, 1)', "percent", GREEN,
+     "Of the answers people rated, the share they marked right. Only some people rate, and unhappy people "
+     "rate more often, so read it as a trend, not an exact accuracy. Marked wrong is 100% minus this.", width=4)
+stat("Answers rated", f"{VOTES}", description="How many answers people marked right or wrong, ever. "
+     "Under about 30, the % marked correct can swing a lot.", width=4)
+stat("Share rated", f"100 * {VOTES} / clamp_min(sum(doclens_saved_answers), 1)", "percent",
+     description="Rated answers as a share of all answers given", width=4)
+panels.append({
+    "type": "bargauge", "title": "Why answers were marked wrong", "datasource": DS, "gridPos": place(12, 4),
+    "description": "Wrong answer / It's in the document (search missed it) / Incomplete / No reason given. "
+                   "Export the list with: python feedback.py",
+    "targets": [{"refId": "A", "expr": "doclens_feedback_reasons", "legendFormat": "{{reason}}",
+                 "instant": True, "datasource": DS}],
+    "fieldConfig": {"defaults": {"unit": "short", "decimals": 0, "min": 0,
+                                 "color": {"mode": "fixed", "fixedColor": RED}},
+                    "overrides": [
+                        {"matcher": {"id": "byName", "options": key},
+                         "properties": [{"id": "displayName", "value": label}]}
+                        for key, label in (("wrong", "Wrong answer"), ("missed", "It's in the document"),
+                                           ("incomplete", "Incomplete"), ("none", "No reason given"))]},
+    "options": {"orientation": "vertical", "displayMode": "basic", "showUnfilled": True,
+                "reduceOptions": {"calcs": ["lastNotNull"]}},
+})
+
 graph("Questions per hour", [
     ('sum(increase(doclens_questions_total{result="answered"}[1h]))', "Answered", BRASS),
     ('sum(increase(doclens_questions_total{result="not_found"}[1h]))', "Not in the document", GREY),

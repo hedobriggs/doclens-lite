@@ -25,6 +25,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 import auth
+import feedback
 import metrics
 from pypdf import PdfReader
 
@@ -81,6 +82,7 @@ documents: dict[int, Document] = {}  # user id -> their current PDF
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     auth.init_db()
+    feedback.init_db()
     metrics.start()
     yield
 
@@ -185,6 +187,12 @@ def best_quote(passage: str, answer: str) -> str:
 # API -------------------------------------------------------------------------
 class Question(BaseModel):
     question: str
+
+
+class Vote(BaseModel):
+    answer_id: int
+    vote: str  # up / down
+    reason: str | None = None  # for down: wrong / missed / incomplete
 
 
 class Credentials(BaseModel):
@@ -324,9 +332,23 @@ def ask(body: Question, user=Depends(auth.current_user)):
             if len(words(quote) & words(answer)) > len(words(sources.get(c.page, "")) & words(answer)):
                 sources[c.page] = quote
     sources = [{"page": page, "text": text} for page, text in sorted(sources.items())]
+    answer_id = feedback.save_answer(user["id"], doc.name, question, answer, pages, sources, found)
     return {
+        "answer_id": answer_id,
         "answer": answer,
         "pages": pages,
         "sources": sources,
         "questions_left": questions_left(user) - 1,
     }
+
+
+@app.post("/api/feedback")
+def give_feedback(body: Vote, user=Depends(auth.current_user)):
+    if body.vote not in feedback.VOTES:
+        raise HTTPException(400, "Vote up or down.")
+    if body.reason is not None and body.reason not in feedback.REASONS:
+        raise HTTPException(400, "Unknown reason.")
+    if not feedback.vote(user["id"], body.answer_id, body.vote, body.reason):
+        raise HTTPException(404, "Answer not found.")
+    metrics.seen(user["id"])
+    return {"ok": True}

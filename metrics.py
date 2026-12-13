@@ -14,6 +14,7 @@ from prometheus_client import REGISTRY, Counter, Gauge, Histogram, disable_creat
 from prometheus_client.core import GaugeMetricFamily
 
 import auth
+import feedback
 
 disable_created_metrics()  # skip the extra *_created series
 
@@ -54,6 +55,22 @@ def seen(user_id: int) -> None:
 def active_users() -> int:
     cutoff = time.time() - ACTIVE_WINDOW
     return sum(1 for t in last_seen.values() if t > cutoff)
+
+
+class FeedbackCollector:
+    """Thumbs up/down totals, read from the database on every scrape (votes can change)."""
+
+    def collect(self):
+        counts = feedback.counts()
+        yield GaugeMetricFamily("doclens_saved_answers", "Answers saved (rated or not)", value=counts["answers"])
+        votes = GaugeMetricFamily("doclens_feedback_votes", "Answers marked right (up) or wrong (down)", labels=["vote"])
+        for vote, n in counts["votes"].items():
+            votes.add_metric([vote], n)
+        yield votes
+        reasons = GaugeMetricFamily("doclens_feedback_reasons", "Why answers were marked wrong", labels=["reason"])
+        for reason, n in counts["reasons"].items():
+            reasons.add_metric([reason], n)
+        yield reasons
 
 
 class SystemCollector:
@@ -97,4 +114,5 @@ def start() -> None:
     RETURNING.set_function(auth.returning_count)
     if METRICS_PORT:
         REGISTRY.register(SystemCollector())
+        REGISTRY.register(FeedbackCollector())
         start_http_server(METRICS_PORT)
