@@ -169,3 +169,34 @@ def test_returning_users_need_two_different_days(client):
         conn.execute("INSERT INTO activity (user_id, day, last_at) VALUES (?, '2020-01-01', 0)", (user_id,))
     assert app.auth.returning_count() == 1
     assert app.auth.active_since(86400) == 1  # the old day doesn't count as today
+
+
+def test_feedback_is_saved_changeable_and_private(client, monkeypatch):
+    import feedback
+    monkeypatch.setattr(app, "generate_answer", lambda q, p: "Two months [p. 3].")
+    client.post("/api/sample")
+    data = client.post("/api/ask", json={"question": "How much notice?"}).json()
+    answer_id = data["answer_id"]
+    assert feedback.counts()["answers"] == 1
+
+    assert client.post("/api/feedback", json={"answer_id": answer_id, "vote": "up"}).status_code == 200
+    assert feedback.counts()["votes"] == {"up": 1, "down": 0}
+    # Changing the vote replaces it, and a reason only sticks to a thumbs down.
+    client.post("/api/feedback", json={"answer_id": answer_id, "vote": "down", "reason": "incomplete"})
+    counts = feedback.counts()
+    assert counts["votes"] == {"up": 0, "down": 1}
+    assert counts["reasons"]["incomplete"] == 1
+
+    assert client.post("/api/feedback", json={"answer_id": answer_id, "vote": "maybe"}).status_code == 400
+    assert client.post("/api/feedback", json={"answer_id": answer_id, "vote": "down", "reason": "x"}).status_code == 400
+
+    # Someone else can't vote on this answer.
+    client.post("/api/logout")
+    client.post("/api/signup", json={"email": "other@example.com", "password": "another one"})
+    assert client.post("/api/feedback", json={"answer_id": answer_id, "vote": "up"}).status_code == 404
+
+    import io
+    out = io.StringIO()
+    assert feedback.export(out) == 1
+    text = out.getvalue()
+    assert "How much notice?" in text and "incomplete" in text and "sam@example.com" in text

@@ -68,6 +68,11 @@
   }
   .source b { display: block; font-size: 13px; color: #6d5321; margin-bottom: 2px; }
   .error { color: #9b2c1f; }
+  .feedback { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px; }
+  .feedback .row { gap: 8px; }
+  .feedback button { font-size: 15px; padding: 7px 14px; }
+  .feedback button.secondary.chosen { background: var(--brass-soft); border-color: var(--brass); }
+  .feedback .note { font-size: 13px; color: var(--ink-soft); margin: 8px 0 0; }
   .hidden { display: none !important; }
   .userbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: -16px 0 22px; font-size: 15px; color: var(--ink-soft); }
   .linklike { background: none; border: none; color: var(--ink); padding: 0; font-weight: 600; font-size: 15px; text-decoration: underline; text-underline-offset: 3px; }
@@ -125,6 +130,20 @@
     <p class="question" id="asked"></p>
     <p class="answer" id="answer"></p>
     <div id="sources"></div>
+    <div class="feedback hidden" id="feedback">
+      <div class="row">
+        <span class="muted">Was this answer right?</span>
+        <button class="secondary" type="button" data-vote="up" aria-label="Yes, it was right">👍 Yes</button>
+        <button class="secondary" type="button" data-vote="down" aria-label="No, it was wrong">👎 No</button>
+      </div>
+      <div class="row hidden" id="reasons" style="margin-top: 10px">
+        <span class="muted">What went wrong?</span>
+        <button class="secondary" type="button" data-reason="wrong">Wrong answer</button>
+        <button class="secondary" type="button" data-reason="missed">It's in the document</button>
+        <button class="secondary" type="button" data-reason="incomplete">Incomplete</button>
+      </div>
+      <p class="note" id="feedback-note">Your rating is saved with the question and answer to help improve answers.</p>
+    </div>
   </section>
   </div>
 
@@ -241,6 +260,7 @@ $("ask").addEventListener("submit", async (event) => {
   $("asked").textContent = question;
   $("answer").textContent = "Thinking…";
   $("sources").innerHTML = "";
+  showFeedback(null);
   try {
     const data = await call("/api/ask", {
       method: "POST",
@@ -257,12 +277,60 @@ $("ask").addEventListener("submit", async (event) => {
         .map((s) => `<div class="source"><b>Page ${s.page}</b>“${escapeHtml(s.text)}”</div>`)
         .join("");
     }
+    showFeedback(data.answer_id);
   } catch (e) {
     $("answer").innerHTML = `<span class="error">${escapeHtml(e.message)}</span>`;
   } finally {
     $("ask-btn").disabled = false;
   }
 });
+// Feedback: one vote per answer, which can be changed; a reason is optional.
+let answerId = null;
+let myVote = null;
+let myReason = null;
+
+function showFeedback(id) {
+  answerId = id;
+  myVote = myReason = null;
+  $("feedback").classList.toggle("hidden", !id);
+  $("reasons").classList.add("hidden");
+  $("feedback-note").textContent = "Your rating is saved with the question and answer to help improve answers.";
+  paintFeedback();
+}
+
+function paintFeedback() {
+  document.querySelectorAll("#feedback [data-vote]").forEach((b) => b.classList.toggle("chosen", b.dataset.vote === myVote));
+  document.querySelectorAll("#feedback [data-reason]").forEach((b) => b.classList.toggle("chosen", b.dataset.reason === myReason));
+}
+
+async function sendFeedback() {
+  try {
+    await call("/api/feedback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ answer_id: answerId, vote: myVote, reason: myReason }),
+    });
+    $("feedback-note").textContent = myVote === "up" || myReason
+      ? "Thanks! Saved. You can change it."
+      : "Thanks! Saved. Pick a reason if you like, or change your answer.";
+  } catch (e) {
+    $("feedback-note").innerHTML = `<span class="error">${escapeHtml(e.message)}</span>`;
+  }
+}
+
+document.querySelectorAll("#feedback [data-vote]").forEach((button) => button.addEventListener("click", () => {
+  myVote = button.dataset.vote;
+  if (myVote === "up") myReason = null;
+  $("reasons").classList.toggle("hidden", myVote !== "down");
+  paintFeedback();
+  sendFeedback();
+}));
+document.querySelectorAll("#feedback [data-reason]").forEach((button) => button.addEventListener("click", () => {
+  myReason = button.dataset.reason;
+  paintFeedback();
+  sendFeedback();
+}));
+
 refreshUser();
 </script>
 </body>

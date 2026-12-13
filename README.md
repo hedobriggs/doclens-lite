@@ -176,6 +176,25 @@ The RAG pipeline is the first 150 lines of [`app.py`](app.py). The page is plain
 
 [`auth.py`](auth.py) keeps accounts in a SQLite file. Passwords are hashed with scrypt and a random salt, sessions are random tokens in an HttpOnly cookie, and each account can ask `QUESTIONS_PER_USER` questions. Every user gets their own document. Set `ALLOW_SIGNUPS=false` to close sign-ups.
 
+## Answer feedback
+
+Under every answer people can click **👍 Yes** or **👎 No** ("Was this answer right?"), and after a 👎 optionally say why: *Wrong answer*, *It's in the document* (search missed it) or *Incomplete*. One vote per answer, and it can be changed.
+
+[`feedback.py`](feedback.py) saves every answer in the SQLite file: the question, the answer, the cited pages and the quotes shown. It never saves the document itself. The page tells people their rating is saved to help improve answers.
+
+Grafana shows the share marked correct, how many answers were rated, the share of answers rated, and the reasons for 👎. To get the list of 👎 answers as a spreadsheet (CSV), for working out what to fix:
+
+```bash
+# Docker Compose or the Mac version
+docker compose exec app python feedback.py > thumbs-down.csv
+docker compose exec app python feedback.py --all > all-answers.csv   # rated or not
+
+# RunPod: in the pod's web terminal (Connect > Start Web Terminal)
+cd /app && DB_PATH=/workspace/doclens/doclens.db /venv/bin/python feedback.py
+```
+
+The CSV includes each person's email, so treat it as private.
+
 ## Monitoring
 
 ![Grafana dashboard for DocLens Lite: accounts, active users, questions, answer time, errors, CPU, memory and GPU](docs/grafana.png)
@@ -197,6 +216,8 @@ flowchart LR
 | `doclens_active_users` | People who used the app in the last 15 minutes |
 | `doclens_daily_active_users`, `doclens_weekly_active_users` | People who used it in the last 24 hours / 7 days |
 | `doclens_returning_users` | People who used it on 2 or more different days |
+| `doclens_feedback_votes{vote}`, `doclens_feedback_reasons{reason}` | Answers marked right (`up`) or wrong (`down`), and why |
+| `doclens_saved_answers` | Answers given (rated or not) |
 | `doclens_signed_in_users` | People with a sign-in that hasn't expired (sign-ins last 7 days) |
 | `doclens_signups_total`, `doclens_logins_total{result}` | Sign-ups, sign-ins and failed sign-ins |
 | `doclens_questions_total{result}` | Questions: `answered`, `not_found`, `limit`, `error` |
@@ -221,6 +242,7 @@ Grafana is set up from files in [`monitoring/`](monitoring): the Prometheus data
 ```
 app.py                         the RAG pipeline and the API
 auth.py                        accounts, sessions and the question limit
+feedback.py                    saved answers, thumbs up/down, and the CSV export
 metrics.py                     Prometheus metrics
 static/index.html              the page you see
 samples/tenancy-agreement.pdf  an invented 3-page agreement to try
