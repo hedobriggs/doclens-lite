@@ -96,6 +96,22 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="DocLens Lite", lifespan=lifespan)
 
 
+@app.middleware("http")
+async def count_server_errors(request: Request, call_next):
+    """Counts requests that fail on the server (5xx), including crashes.
+
+    Things people get wrong (a wrong password, a file that isn't a PDF) are
+    4xx answers and are not errors of the app."""
+    try:
+        response = await call_next(request)
+    except Exception:
+        metrics.SERVER_ERRORS.inc()
+        raise
+    if response.status_code >= 500:
+        metrics.SERVER_ERRORS.inc()
+    return response
+
+
 # 1. read ---------------------------------------------------------------------
 def read_pages(pdf_bytes: bytes) -> list[str]:
     reader = PdfReader(io.BytesIO(pdf_bytes))
@@ -383,9 +399,9 @@ def login(body: Credentials, request: Request, response: Response):
     try:
         user_id = auth.check_login(body.email, body.password)
     except HTTPException:
-        metrics.LOGINS.labels("failed").inc()
+        metrics.LOGINS.labels("failed", metrics.traffic(email=body.email)).inc()
         raise
-    metrics.LOGINS.labels("ok").inc()
+    metrics.LOGINS.labels("ok", metrics.traffic(user_id)).inc()
     metrics.seen(user_id)
     start_session(response, request, user_id)
     return {"ok": True}
@@ -416,19 +432,19 @@ def load_pdf(user_id: int, name: str, pdf_bytes: bytes) -> dict:
     try:
         pages = read_pages(pdf_bytes)
     except Exception:
-        metrics.UPLOADS.labels("failed").inc()
+        metrics.UPLOADS.labels("rejected", metrics.traffic(user_id)).inc()
         raise HTTPException(400, "That file could not be read as a PDF.")
     chunks = split_into_chunks(pages)
     if not chunks:
-        metrics.UPLOADS.labels("failed").inc()
+        metrics.UPLOADS.labels("rejected", metrics.traffic(user_id)).inc()
         raise HTTPException(400, "No text found. Scanned PDFs need OCR first.")
     try:
         vectors = embed([c.text for c in chunks])
     except httpx.HTTPError:
-        metrics.UPLOADS.labels("failed").inc()
+        metrics.UPLOADS.labels("failed", metrics.traffic(user_id)).inc()
         raise HTTPException(502, "The model is not reachable. Is Ollama running?")
     documents[user_id] = Document(name, pages, chunks, vectors)
-    metrics.UPLOADS.labels("ok").inc()
+    metrics.UPLOADS.labels("ok", metrics.traffic(user_id)).inc()
     metrics.seen(user_id)
     return {"name": name, "pages": len(pages), "passages": len(chunks)}
 
@@ -458,7 +474,7 @@ def ask(body: Question, user=Depends(auth.current_user)):
     if not question:
         raise HTTPException(400, "Type a question.")
     if questions_left(user) == 0:
-        metrics.QUESTIONS.labels("limit").inc()
+        metrics.QUESTIONS.labels("limit", metrics.traffic(user["id"])).inc()
         raise HTTPException(429, f"You have used all {auth.QUESTIONS_PER_USER} questions on this demo.")
     metrics.seen(user["id"])
 
@@ -467,9 +483,9 @@ def ask(body: Question, user=Depends(auth.current_user)):
         passages = passages_for(doc, question)
         answer = generate_answer(question, passages)
     except httpx.HTTPError:
-        metrics.QUESTIONS.labels("error").inc()
+        metrics.QUESTIONS.labels("error", metrics.traffic(user["id"])).inc()
         raise HTTPException(502, "The model is not reachable. Is Ollama running?")
-    metrics.ANSWER_SECONDS.observe(time.perf_counter() - started)
+    metrics.ANSWER_SECONDS.labels(metrics.traffic(user["id"])).observe(time.perf_counter() - started)
     auth.count_question(user["id"])
 
     answer, found = tidy_answer(answer, len(doc.pages))
@@ -496,7 +512,7 @@ def ask(body: Question, user=Depends(auth.current_user)):
     if unrelated:
         answer, found, pages, sources = unrelated, False, [], []
     answer = check_unfinished_yes(question, answer, sources)
-    metrics.QUESTIONS.labels("answered" if found else "not_found").inc()
+    metrics.QUESTIONS.labels("answered" if found else "not_found", metrics.traffic(user["id"])).inc()
     answer_id = feedback.save_answer(user["id"], doc.name, question, answer, pages, sources, found)
     return {
         "answer_id": answer_id,

@@ -22,14 +22,20 @@ METRICS_PORT = int(os.getenv("METRICS_PORT", "9100"))  # 0 turns the metrics ser
 ACTIVE_WINDOW = 15 * 60  # a user is "active" if they did something in the last 15 minutes
 
 SIGNUPS = Counter("doclens_signups", "Accounts created")
-LOGINS = Counter("doclens_logins", "Sign-in attempts", ["result"])  # ok / failed
-UPLOADS = Counter("doclens_uploads", "PDFs loaded", ["result"])  # ok / failed
-QUESTIONS = Counter("doclens_questions", "Questions asked", ["result"])  # answered / not_found / limit / error
+# traffic = "real" for people, "test" for the accounts of scripts/remote_test.py,
+# so Grafana can show either one (or both) without mixing them up.
+LOGINS = Counter("doclens_logins", "Sign-in attempts", ["result", "traffic"])  # ok / failed
+UPLOADS = Counter("doclens_uploads", "PDFs loaded",
+                  ["result", "traffic"])  # ok / rejected (not a readable PDF) / failed (model unreachable)
+QUESTIONS = Counter("doclens_questions", "Questions asked",
+                    ["result", "traffic"])  # answered / not_found / limit / error
 ANSWER_SECONDS = Histogram(
     "doclens_answer_seconds",
     "Time from question to answer",
+    ["traffic"],
     buckets=(0.5, 1, 2, 5, 10, 20, 30, 60, 120, 300),
 )
+SERVER_ERRORS = Counter("doclens_server_errors", "Requests that failed on the server (HTTP 5xx)")
 USERS = Gauge("doclens_users", "Accounts in the database")
 ACTIVE_USERS = Gauge("doclens_active_users", "Users active in the last 15 minutes")
 SIGNED_IN = Gauge("doclens_signed_in_users", "Users with an unexpired sign-in (sessions last 7 days)")
@@ -38,11 +44,21 @@ WEEKLY_ACTIVE = Gauge("doclens_weekly_active_users", "Users active in the last 7
 RETURNING = Gauge("doclens_returning_users", "Users who used the app on 2 or more different days")
 
 # Create every label up front so dashboards show 0 instead of "no data".
-for result in ("ok", "failed"):
-    LOGINS.labels(result)
-    UPLOADS.labels(result)
-for result in ("answered", "not_found", "limit", "error"):
-    QUESTIONS.labels(result)
+for traffic in ("real", "test"):
+    for result in ("ok", "failed"):
+        LOGINS.labels(result, traffic)
+    for result in ("ok", "rejected", "failed"):
+        UPLOADS.labels(result, traffic)
+    for result in ("answered", "not_found", "limit", "error"):
+        QUESTIONS.labels(result, traffic)
+    ANSWER_SECONDS.labels(traffic)
+
+
+def traffic(user_id: int | None = None, email: str = "") -> str:
+    """"test" for scripts/remote_test.py's accounts, "real" for everyone else."""
+    if email:
+        return "test" if auth.is_test_email(email.strip()) else "real"
+    return "test" if user_id is not None and auth.is_test_user(user_id) else "real"
 
 last_seen: dict[int, float] = {}
 

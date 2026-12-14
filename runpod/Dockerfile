@@ -24,7 +24,8 @@ RUN chmod +x /start.sh
 ENV OLLAMA_HOST=127.0.0.1:11434 \
     OLLAMA_URL=http://127.0.0.1:11434 \
     CHAT_MODEL=llama3.2 \
-    EMBED_MODEL=nomic-embed-text
+    EMBED_MODEL=nomic-embed-text \
+    OLLAMA_KEEP_ALIVE=24h
 # 8000 = the app, 3000 = Grafana, 9090 = Prometheus (both password protected).
 # The raw metrics (9100) stay inside.
 EXPOSE 8000 3000 9090
