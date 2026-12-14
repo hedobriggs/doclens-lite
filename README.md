@@ -1,6 +1,6 @@
 # DocLens Lite
 
-**Ask a PDF a question. Get a short answer and the page it came from.**
+**Upload a PDF, ask a question, and get an answer with the exact quote and page number it came from.**
 
 A small, readable example of retrieval-augmented generation (RAG) that runs on your own machine or a cheap cloud GPU with [Ollama](https://ollama.com). No API keys and no cost per question. It comes with sign-in, a per-user question limit, and live monitoring with Prometheus and Grafana, so you can run it as a public demo and watch how it's used.
 
