@@ -341,3 +341,83 @@ def test_server_errors_and_rejected_uploads_are_counted_apart(client, monkeypatc
     client.post("/api/sample")
     assert client.post("/api/ask", json={"question": "Rent?"}).status_code == 502
     assert REGISTRY.get_sample_value("doclens_server_errors_total") == errors + 1
+
+
+def test_review_wrong_answers(client, monkeypatch):
+    """Thumbs-downs wait on /review until an admin approves (into the test set) or dismisses them."""
+    monkeypatch.setattr(app, "generate_answer", lambda q, p: "One month [p. 3].")
+    client.post("/api/sample")
+    ids = [client.post("/api/ask", json={"question": q}).json()["answer_id"]
+           for q in ("How much notice?", "Can I keep a cat?", "Who pays council tax?")]
+    client.post("/api/feedback", json={"answer_id": ids[0], "vote": "down", "reason": "wrong"})
+    client.post("/api/feedback", json={"answer_id": ids[1], "vote": "down"})
+    client.post("/api/feedback", json={"answer_id": ids[2], "vote": "up"})
+
+    # Not an admin: no access, and no link on the main page.
+    assert client.get("/api/me").json()["admin"] is False
+    assert client.get("/api/review").status_code == 403
+    assert client.post(f"/api/review/{ids[0]}", json={"action": "approved"}).status_code == 403
+
+    monkeypatch.setattr(app.review, "ADMIN_EMAILS", {"sam@example.com"})
+    assert client.get("/api/me").json()["admin"] is True
+    assert client.get("/review").status_code == 200
+    listed = client.get("/api/review").json()["answers"]
+    assert [a["id"] for a in listed] == ids[:2]
+    assert listed[0]["reason"] == "The answer is wrong" and listed[0]["user"] == "sam@example.com"
+    assert app.feedback.to_review_count() == 2
+
+    assert client.post(f"/api/review/{ids[0]}", json={"action": "maybe"}).status_code == 400
+    assert client.post(f"/api/review/{ids[2]}", json={"action": "approved"}).status_code == 404  # a thumbs-up
+    done = client.post(f"/api/review/{ids[0]}", json={"action": "approved", "expected": "Two months", "page": 3})
+    assert done.json() == {"ok": True, "left": 1}
+    assert client.post(f"/api/review/{ids[1]}", json={"action": "dismissed"}).json()["left"] == 0
+    assert client.get("/api/review").json()["answers"] == []
+
+    assert app.feedback.approved() == [{"document": "tenancy-agreement.pdf", "type": "review",
+                                        "q": "How much notice?", "expected": "Two months",
+                                        "wrong_answer": "One month [p. 3].", "page": 3}]
+    # A new thumbs-down on a reviewed answer puts it back in the list.
+    client.post("/api/feedback", json={"answer_id": ids[1], "vote": "down", "reason": "missed"})
+    assert app.feedback.to_review_count() == 1
+    gauges = {m.name: m.samples[0].value for m in app.metrics.FeedbackCollector().collect() if m.samples}
+    assert gauges["doclens_answers_to_review"] == 1
+
+
+def test_daily_review_reminder(client, monkeypatch):
+    from datetime import datetime
+    review = app.review
+    sent = []
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "test-token")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "123")
+    monkeypatch.setattr(review, "send_telegram", sent.append)
+    monkeypatch.setattr(review, "PUBLIC_URL", "https://doclens.example")
+    zone = review.REVIEW_TIMEZONE
+    morning = datetime(2026, 12, 15, 9, 1, tzinfo=zone)
+
+    # A quiet day sends nothing.
+    assert review.check(morning) is None
+    monkeypatch.setattr(app, "generate_answer", lambda q, p: "One month [p. 3].")
+    client.post("/api/sample")
+    answer_id = client.post("/api/ask", json={"question": "How much notice?"}).json()["answer_id"]
+    client.post("/api/feedback", json={"answer_id": answer_id, "vote": "down"})
+
+    # Not before the review hour, then once that day, then again the next day if still waiting.
+    assert review.check(datetime(2026, 12, 15, 8, 59, tzinfo=zone)) is None
+    assert review.check(morning) == ("DocLens Lite: 1 wrong answer to review. "
+                                     "Approve or dismiss them at https://doclens.example/review")
+    assert review.check(datetime(2026, 12, 15, 18, 0, tzinfo=zone)) is None
+    assert len(sent) == 1
+    assert review.check(datetime(2026, 12, 16, 9, 0, tzinfo=zone)) is not None
+    assert len(sent) == 2
+
+    # A failed send is retried at the next check instead of skipping the day.
+    def broken(_):
+        raise OSError("no network")
+    monkeypatch.setattr(review, "send_telegram", broken)
+    assert review.check(datetime(2026, 12, 17, 9, 0, tzinfo=zone)) is None
+    monkeypatch.setattr(review, "send_telegram", sent.append)
+    assert review.check(datetime(2026, 12, 17, 9, 1, tzinfo=zone)) is not None
+
+    # No channel set up: nothing is sent.
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN")
+    assert review.check(datetime(2026, 12, 18, 9, 0, tzinfo=zone)) is None

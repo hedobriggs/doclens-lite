@@ -97,8 +97,11 @@ stat("Answers rated", f"{VOTES}", description="How many answers people marked ri
      "Under about 30, the % marked correct can swing a lot.", width=4)
 stat("Share rated", f"100 * {VOTES} / clamp_min(sum(doclens_saved_answers), 1)", "percent",
      description="Rated answers as a share of all answers given", width=4)
+stat("To review", "doclens_answers_to_review", color=RED, width=4,
+     description="Thumbs-downs nobody has approved or dismissed yet. Review them at /review "
+     "(sign in with an email in ADMIN_EMAILS). A daily Telegram or email reminder goes out while this is above 0.")
 panels.append({
-    "type": "bargauge", "title": "Why answers were marked wrong", "datasource": DS, "gridPos": place(12, 4),
+    "type": "bargauge", "title": "Why answers were marked wrong", "datasource": DS, "gridPos": place(8, 4),
     "description": "Wrong answer / It's in the document (search missed it) / Incomplete / No reason given. "
                    "Export the list with: python feedback.py",
     "targets": [{"refId": "A", "expr": "doclens_feedback_reasons", "legendFormat": "{{reason}}",

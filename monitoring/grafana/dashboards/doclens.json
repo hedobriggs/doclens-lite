@@ -621,8 +621,9 @@
       }
     },
     {
-      "type": "bargauge",
-      "title": "Why answers were marked wrong",
+      "type": "stat",
+      "title": "To review",
+      "description": "Thumbs-downs nobody has approved or dismissed yet. Review them at /review (sign in with an email in ADMIN_EMAILS). A daily Telegram or email reminder goes out while this is above 0.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -630,7 +631,50 @@
       "gridPos": {
         "x": 12,
         "y": 8,
-        "w": 12,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "doclens_answers_to_review",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#d0664f"
+          }
+        }
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "type": "bargauge",
+      "title": "Why answers were marked wrong",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 8,
+        "w": 8,
         "h": 4
       },
       "description": "Wrong answer / It's in the document (search missed it) / Incomplete / No reason given. Export the list with: python feedback.py",

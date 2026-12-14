@@ -88,6 +88,9 @@ class FeedbackCollector:
         for reason, n in counts["reasons"].items():
             reasons.add_metric([reason], n)
         yield reasons
+        yield GaugeMetricFamily("doclens_answers_to_review",
+                                "Thumbs-downs from real people nobody has approved or dismissed yet (see /review)",
+                                value=feedback.to_review_count())
         # The same for the test accounts of scripts/remote_test.py, kept apart from real people.
         tests = feedback.counts(tests=True)
         test_votes = GaugeMetricFamily("doclens_test_feedback_votes",

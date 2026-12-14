@@ -75,6 +75,7 @@
   .feedback .note { font-size: 13px; color: var(--ink-soft); margin: 8px 0 0; }
   .hidden { display: none !important; }
   .userbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: -16px 0 22px; font-size: 15px; color: var(--ink-soft); }
+  a.linklike { margin-right: 14px; }
   .linklike { background: none; border: none; color: var(--ink); padding: 0; font-weight: 600; font-size: 15px; text-decoration: underline; text-underline-offset: 3px; }
   form.auth { display: grid; gap: 12px; max-width: 420px; }
   form.auth input {
@@ -104,7 +105,8 @@
 
   <div class="userbar hidden" id="userbar">
     <span id="who"></span>
-    <button class="linklike" id="logout" type="button">Sign out</button>
+    <span><a class="linklike hidden" id="review-link" href="/review">Review wrong answers</a>
+    <button class="linklike" id="logout" type="button">Sign out</button></span>
   </div>
 
   <div class="hidden" id="workspace">
@@ -173,6 +175,7 @@ function showUser(me) {
   $("who").textContent = `Signed in as ${me.email} · ${questionsLeft} questions left`;
   $("auth-card").classList.add("hidden");
   $("userbar").classList.remove("hidden");
+  $("review-link").classList.toggle("hidden", !me.admin);
   $("workspace").classList.remove("hidden");
   if (me.document) {
     setStatus(`<span class="doc-name">${escapeHtml(me.document)}</span> · ready`);

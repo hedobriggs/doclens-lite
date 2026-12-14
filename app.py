@@ -27,6 +27,7 @@ from pydantic import BaseModel
 import auth
 import feedback
 import metrics
+import review
 from pypdf import PdfReader
 
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
@@ -90,7 +91,9 @@ async def lifespan(_: FastAPI):
     auth.init_db()
     feedback.init_db()
     metrics.start()
+    stop_reminder = review.start()
     yield
+    stop_reminder.set()
 
 
 app = FastAPI(title="DocLens Lite", lifespan=lifespan)
@@ -364,6 +367,12 @@ class Vote(BaseModel):
     expected: str | None = None  # optional: what the right answer is (used by scripts/remote_test.py)
 
 
+class ReviewDecision(BaseModel):
+    action: str  # approved / dismissed
+    expected: str | None = None  # the right answer, for the test set
+    page: int | None = None  # the page it is on
+
+
 class Credentials(BaseModel):
     email: str
     password: str
@@ -425,6 +434,7 @@ def me(user=Depends(auth.current_user)):
         "email": user["email"],
         "questions_left": questions_left(user),
         "document": doc.name if doc else None,
+        "admin": review.is_admin(user),
     }
 
 
@@ -533,3 +543,30 @@ def give_feedback(body: Vote, user=Depends(auth.current_user)):
         raise HTTPException(404, "Answer not found.")
     metrics.seen(user["id"])
     return {"ok": True}
+
+
+# Daily review of thumbs-downs (see review.py). Only emails in ADMIN_EMAILS get in.
+
+def admin_user(user=Depends(auth.current_user)):
+    if not review.is_admin(user):
+        raise HTTPException(403, "Only admins can review answers. Add your email to ADMIN_EMAILS.")
+    return user
+
+
+@app.get("/review")
+def review_page():
+    return FileResponse(os.path.join(HERE, "static", "review.html"))
+
+
+@app.get("/api/review")
+def review_list(_=Depends(admin_user)):
+    return {"answers": feedback.to_review(), "reminders": review.channels()}
+
+
+@app.post("/api/review/{answer_id}")
+def review_decide(answer_id: int, body: ReviewDecision, _=Depends(admin_user)):
+    if body.action not in feedback.REVIEW_ACTIONS:
+        raise HTTPException(400, "Approve or dismiss.")
+    if not feedback.review(answer_id, body.action, body.expected, body.page):
+        raise HTTPException(404, "Answer not found.")
+    return {"ok": True, "left": feedback.to_review_count()}
