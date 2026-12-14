@@ -287,7 +287,10 @@ def run_account(base: str, args, report: Report, run_id: str, number: int, plan:
         report.answer(row)
         print("RESULT " + json.dumps(row, ensure_ascii=False), flush=True)
         print(f"  {tag} {'ok  ' if ok else 'MISS'} {seconds:5.1f} s  ({busy} asking)  {question['q'][:60]}", flush=True)
-    if asked == allowance:
+    # Check the limit using the server's own count: a question that failed with an
+    # error isn't counted against the account, so it may have one left.
+    status, me = c.call("GET", "/api/me")
+    if status == 200 and me.get("questions_left") == 0:
         status, _ = c.post_json("/api/ask", {"question": "One more?"})
         report.check(f"{tag} question limit ({allowance}) is enforced", status == 429, f"got {status}")
 
