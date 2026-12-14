@@ -1,9 +1,43 @@
 {
   "uid": "doclens-lite",
-  "title": "DocLens Lite: 72-hour run",
+  "title": "DocLens Lite",
   "tags": [
     "doclens"
   ],
+  "templating": {
+    "list": [
+      {
+        "name": "traffic",
+        "label": "Traffic",
+        "type": "custom",
+        "query": "real,test",
+        "current": {
+          "text": "real",
+          "value": "real"
+        },
+        "includeAll": true,
+        "allValue": ".*",
+        "options": [
+          {
+            "text": "All",
+            "value": "$__all",
+            "selected": false
+          },
+          {
+            "text": "real",
+            "value": "real",
+            "selected": true
+          },
+          {
+            "text": "test",
+            "value": "test",
+            "selected": false
+          }
+        ],
+        "description": "real = people; test = the automated test (scripts/remote_test.py)"
+      }
+    ]
+  },
   "time": {
     "from": "now-72h",
     "to": "now"
@@ -250,7 +284,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "round(sum(increase(doclens_questions_total{result=~\"answered|not_found\"}[$__range])))",
+          "expr": "round(sum(increase(doclens_questions_total{result=~\"answered|not_found\",traffic=~\"$traffic\"}[$__range])))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -294,7 +328,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "100 * sum(increase(doclens_questions_total{result=\"answered\"}[$__range])) / clamp_min(sum(increase(doclens_questions_total{result=~\"answered|not_found\"}[$__range])), 1)",
+          "expr": "100 * sum(increase(doclens_questions_total{result=\"answered\",traffic=~\"$traffic\"}[$__range])) / clamp_min(sum(increase(doclens_questions_total{result=~\"answered|not_found\",traffic=~\"$traffic\"}[$__range])), 1)",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -338,7 +372,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.5, sum by (le) (increase(doclens_answer_seconds_bucket[$__range])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (increase(doclens_answer_seconds_bucket{traffic=~\"$traffic\"}[$__range])))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -368,7 +402,7 @@
     {
       "type": "stat",
       "title": "Errors",
-      "description": "",
+      "description": "Requests that failed on the server (HTTP 5xx), for example the model not responding or a crash. Things people get wrong, like a wrong password or a file that isn't a PDF, are not errors. Real and test traffic together.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -382,7 +416,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "round(sum(increase(doclens_questions_total{result=\"error\"}[$__range])) + sum(increase(doclens_uploads_total{result=\"failed\"}[$__range])))",
+          "expr": "round(sum(increase(doclens_server_errors_total[$__range])))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -833,7 +867,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(increase(doclens_questions_total{result=\"answered\"}[1h]))",
+          "expr": "sum(increase(doclens_questions_total{result=\"answered\",traffic=~\"$traffic\"}[1h]))",
           "legendFormat": "Answered",
           "datasource": {
             "type": "prometheus",
@@ -842,7 +876,7 @@
         },
         {
           "refId": "B",
-          "expr": "sum(increase(doclens_questions_total{result=\"not_found\"}[1h]))",
+          "expr": "sum(increase(doclens_questions_total{result=\"not_found\",traffic=~\"$traffic\"}[1h]))",
           "legendFormat": "Not in the document",
           "datasource": {
             "type": "prometheus",
@@ -851,7 +885,7 @@
         },
         {
           "refId": "C",
-          "expr": "sum(increase(doclens_questions_total{result=\"limit\"}[1h]))",
+          "expr": "sum(increase(doclens_questions_total{result=\"limit\",traffic=~\"$traffic\"}[1h]))",
           "legendFormat": "Hit the limit",
           "datasource": {
             "type": "prometheus",
@@ -860,8 +894,8 @@
         },
         {
           "refId": "D",
-          "expr": "sum(increase(doclens_questions_total{result=\"error\"}[1h]))",
-          "legendFormat": "Error",
+          "expr": "sum(increase(doclens_questions_total{result=\"error\",traffic=~\"$traffic\"}[1h]))",
+          "legendFormat": "Model not responding",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -929,7 +963,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Error"
+              "options": "Model not responding"
             },
             "properties": [
               {
@@ -969,7 +1003,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(doclens_answer_seconds_bucket[15m])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(doclens_answer_seconds_bucket{traffic=~\"$traffic\"}[15m])))",
           "legendFormat": "Median",
           "datasource": {
             "type": "prometheus",
@@ -978,7 +1012,7 @@
         },
         {
           "refId": "B",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(doclens_answer_seconds_bucket[15m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(doclens_answer_seconds_bucket{traffic=~\"$traffic\"}[15m])))",
           "legendFormat": "Slowest 5%",
           "datasource": {
             "type": "prometheus",
@@ -1066,7 +1100,7 @@
         },
         {
           "refId": "B",
-          "expr": "sum(increase(doclens_logins_total{result=\"ok\"}[1h]))",
+          "expr": "sum(increase(doclens_logins_total{result=\"ok\",traffic=~\"$traffic\"}[1h]))",
           "legendFormat": "Sign-ins",
           "datasource": {
             "type": "prometheus",
@@ -1075,8 +1109,8 @@
         },
         {
           "refId": "C",
-          "expr": "sum(increase(doclens_logins_total{result=\"failed\"}[1h]))",
-          "legendFormat": "Failed sign-ins",
+          "expr": "sum(increase(doclens_logins_total{result=\"failed\",traffic=~\"$traffic\"}[1h]))",
+          "legendFormat": "Wrong passwords",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -1129,7 +1163,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Failed sign-ins"
+              "options": "Wrong passwords"
             },
             "properties": [
               {
@@ -1257,7 +1291,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(increase(doclens_uploads_total{result=\"ok\"}[1h]))",
+          "expr": "sum(increase(doclens_uploads_total{result=\"ok\",traffic=~\"$traffic\"}[1h]))",
           "legendFormat": "Loaded",
           "datasource": {
             "type": "prometheus",
@@ -1266,8 +1300,17 @@
         },
         {
           "refId": "B",
-          "expr": "sum(increase(doclens_uploads_total{result=\"failed\"}[1h]))",
-          "legendFormat": "Failed",
+          "expr": "sum(increase(doclens_uploads_total{result=\"rejected\",traffic=~\"$traffic\"}[1h]))",
+          "legendFormat": "Not a readable PDF",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "refId": "C",
+          "expr": "sum(increase(doclens_uploads_total{result=\"failed\",traffic=~\"$traffic\"}[1h]))",
+          "legendFormat": "Model not responding",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -1305,7 +1348,22 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Failed"
+              "options": "Not a readable PDF"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8a8f96"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Model not responding"
             },
             "properties": [
               {

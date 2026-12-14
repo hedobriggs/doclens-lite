@@ -86,10 +86,10 @@ def test_question_limit(client, monkeypatch):
 
 def test_metrics_count_questions(client, monkeypatch):
     monkeypatch.setattr(app, "generate_answer", lambda q, p: app.NOT_FOUND)
-    before = REGISTRY.get_sample_value("doclens_questions_total", {"result": "not_found"}) or 0
+    before = REGISTRY.get_sample_value("doclens_questions_total", {"result": "not_found", "traffic": "real"}) or 0
     client.post("/api/sample")
     client.post("/api/ask", json={"question": "Is there a gym?"})
-    after = REGISTRY.get_sample_value("doclens_questions_total", {"result": "not_found"})
+    after = REGISTRY.get_sample_value("doclens_questions_total", {"result": "not_found", "traffic": "real"})
     assert after == before + 1
     assert REGISTRY.get_sample_value("doclens_users") == 1
     assert REGISTRY.get_sample_value("doclens_signed_in_users") == 1
@@ -325,3 +325,19 @@ def test_test_accounts_are_not_current_users(client):
     client.get("/api/me")
     client.post("/api/sample")
     assert app.metrics.active_users() == 1
+
+
+def test_server_errors_and_rejected_uploads_are_counted_apart(client, monkeypatch):
+    errors = REGISTRY.get_sample_value("doclens_server_errors_total") or 0
+    rejected = REGISTRY.get_sample_value("doclens_uploads_total", {"result": "rejected", "traffic": "real"}) or 0
+    response = client.post("/api/upload", files={"file": ("broken.pdf", b"not a pdf", "application/pdf")})
+    assert response.status_code == 400
+    assert REGISTRY.get_sample_value("doclens_uploads_total", {"result": "rejected", "traffic": "real"}) == rejected + 1
+    assert (REGISTRY.get_sample_value("doclens_server_errors_total") or 0) == errors  # a bad file isn't an app error
+
+    def broken(*_):
+        raise app.httpx.ConnectError("down")
+    monkeypatch.setattr(app, "generate_answer", broken)
+    client.post("/api/sample")
+    assert client.post("/api/ask", json={"question": "Rent?"}).status_code == 502
+    assert REGISTRY.get_sample_value("doclens_server_errors_total") == errors + 1

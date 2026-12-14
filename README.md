@@ -1,6 +1,6 @@
 # DocLens Lite
 
-**Ask a PDF a question. Get a short answer and the page it came from.**
+**Upload a PDF, ask a question, and get an answer with the exact quote and page number it came from.**
 
 A small, readable example of retrieval-augmented generation (RAG) that runs on your own machine or a cheap cloud GPU with [Ollama](https://ollama.com). No API keys and no cost per question. It comes with sign-in, a per-user question limit, and live monitoring with Prometheus and Grafana, so you can run it as a public demo and watch how it's used.
 
@@ -219,10 +219,13 @@ flowchart LR
 | `doclens_feedback_votes{vote}`, `doclens_feedback_reasons{reason}` | Answers marked right (`up`) or wrong (`down`), and why |
 | `doclens_saved_answers` | Answers given (rated or not) |
 | `doclens_signed_in_users` | People with a sign-in that hasn't expired (sign-ins last 7 days) |
-| `doclens_signups_total`, `doclens_logins_total{result}` | Sign-ups, sign-ins and failed sign-ins |
-| `doclens_questions_total{result}` | Questions: `answered`, `not_found`, `limit`, `error` |
-| `doclens_answer_seconds` | How long answers take (histogram, so median and slowest 5%) |
-| `doclens_uploads_total{result}` | PDFs loaded and failed |
+| `doclens_signups_total`, `doclens_logins_total{result,traffic}` | Sign-ups (test accounts left out), sign-ins and wrong passwords |
+| `doclens_questions_total{result,traffic}` | Questions: `answered`, `not_found`, `limit`, `error` (model not responding) |
+| `doclens_answer_seconds{traffic}` | How long answers take (histogram, so median and slowest 5%) |
+| `doclens_uploads_total{result,traffic}` | PDFs: `ok`, `rejected` (not a readable PDF), `failed` (model not responding) |
+| `doclens_server_errors_total` | Requests that failed on the server (HTTP 5xx). Mistakes like wrong passwords are not counted |
+
+`traffic` is `real` for people and `test` for the accounts of `scripts/remote_test.py`. The dashboard's **Traffic** drop-down shows real people by default.
 | `doclens_cpu_percent`, `doclens_memory_*` | Machine CPU and memory |
 | `doclens_gpu_percent`, `doclens_gpu_memory_*` | GPU use, read from `nvidia-smi` when there is a GPU |
 

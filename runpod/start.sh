@@ -60,5 +60,16 @@ echo "Downloading models (first start only)..."
 ollama pull "$CHAT_MODEL"
 ollama pull "$EMBED_MODEL"
 
+# Load both models into the GPU now, so the first person doesn't wait a minute
+# or two for it. OLLAMA_KEEP_ALIVE (set in the image) keeps them loaded.
+echo "Loading the models into memory..."
+/venv/bin/python - <<'PY' || true
+import os, httpx
+url = os.environ["OLLAMA_URL"]
+httpx.post(f"{url}/api/generate", timeout=600, json={
+    "model": os.environ["CHAT_MODEL"], "prompt": "Hi", "stream": False, "options": {"num_predict": 1}})
+httpx.post(f"{url}/api/embed", timeout=600, json={"model": os.environ["EMBED_MODEL"], "input": "Hi"})
+PY
+
 echo "DocLens Lite is ready on port 8000 (Grafana on port 3000 and Prometheus on port 9090, user admin)"
 exec /venv/bin/uvicorn app:app --host 0.0.0.0 --port 8000

@@ -10,6 +10,8 @@ import re
 import secrets
 import sqlite3
 import time
+from contextlib import contextmanager
+from typing import Iterator
 
 from fastapi import HTTPException, Request
 
@@ -41,15 +43,28 @@ def is_test_user(user_id: int) -> bool:
     return _test_user_ids[user_id]
 
 
-def db() -> sqlite3.Connection:
+@contextmanager
+def db() -> Iterator[sqlite3.Connection]:
+    """A connection that commits (or rolls back) and closes when the block ends.
+
+    Many people at once means many writes at once (sign-ups, ratings, activity).
+    SQLite allows one writer at a time, so a writer waits up to 30 s for its turn
+    instead of failing with "database is locked", and WAL mode lets reads carry
+    on while someone writes."""
     os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=30)
     conn.row_factory = sqlite3.Row
-    return conn
+    conn.execute("PRAGMA busy_timeout = 30000")
+    try:
+        with conn:
+            yield conn
+    finally:
+        conn.close()
 
 
 def init_db() -> None:
     with db() as conn:
+        conn.execute("PRAGMA journal_mode = WAL")  # stays set in the database file
         conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS users (

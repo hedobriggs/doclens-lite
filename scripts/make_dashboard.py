@@ -1,4 +1,4 @@
-"""Writes monitoring/grafana/dashboards/doclens.json, the 72-hour Grafana dashboard.
+"""Writes monitoring/grafana/dashboards/doclens.json, the Grafana dashboard (last 72 hours by default).
 
 Kept as Python so the panels are easy to read and change. Run: python scripts/make_dashboard.py
 """
@@ -56,9 +56,12 @@ def graph(title, targets, unit="short", width=12, bars=False, max_value=None, no
     })
 
 
-ANSWERED = 'doclens_questions_total{result=~"answered|not_found"}'
+# The "Traffic" drop-down at the top: real people (default), the automated test
+# (scripts/remote_test.py), or both. Account and rating panels always leave tests out.
+T = 'traffic=~"$traffic"'
+ANSWERED = f'doclens_questions_total{{result=~"answered|not_found",{T}}}'
 
-FOUND = 'sum(increase(doclens_questions_total{result="answered"}[$__range]))'
+FOUND = f'sum(increase(doclens_questions_total{{result="answered",{T}}}[$__range]))'
 
 # Row 1: is anyone using it?
 stat("Accounts", "doclens_users", description="People who have signed up, ever (test accounts left out)")
@@ -78,8 +81,10 @@ stat("Found an answer", f"100 * {FOUND} / clamp_min(sum(increase({ANSWERED}[$__r
      "Share of questions that got an answer with a page and quote instead of 'could not find'. It does not say whether "
      "the answer was right: a low number can mean people ask about things that aren't in their documents, or that search misses them.",
      width=6)
-stat("Median answer time", "histogram_quantile(0.5, sum by (le) (increase(doclens_answer_seconds_bucket[$__range])))", "s", decimals=1, width=6)
-stat("Errors", 'round(sum(increase(doclens_questions_total{result="error"}[$__range])) + sum(increase(doclens_uploads_total{result="failed"}[$__range])))', color=RED, width=6)
+stat("Median answer time", f"histogram_quantile(0.5, sum by (le) (increase(doclens_answer_seconds_bucket{{{T}}}[$__range])))", "s", decimals=1, width=6)
+stat("Errors", 'round(sum(increase(doclens_server_errors_total[$__range])))', color=RED, width=6,
+     description="Requests that failed on the server (HTTP 5xx), for example the model not responding or a crash. "
+     "Things people get wrong, like a wrong password or a file that isn't a PDF, are not errors. Real and test traffic together.")
 stat("App up", 'up{job="doclens"}', "none", GREEN, "1 = Prometheus can reach the app", width=6)
 
 # Row 3: were the answers right? (people's thumbs up/down under each answer)
@@ -121,27 +126,28 @@ stat("Test answers wrong", f'sum(doclens_test_feedback_votes{{vote="down"}})', c
      description="Each one is saved with the expected answer: python feedback.py --tests", width=8)
 
 graph("Questions per hour", [
-    ('sum(increase(doclens_questions_total{result="answered"}[1h]))', "Answered", BRASS),
-    ('sum(increase(doclens_questions_total{result="not_found"}[1h]))', "Not in the document", GREY),
-    ('sum(increase(doclens_questions_total{result="limit"}[1h]))', "Hit the limit", INK),
-    ('sum(increase(doclens_questions_total{result="error"}[1h]))', "Error", RED),
+    (f'sum(increase(doclens_questions_total{{result="answered",{T}}}[1h]))', "Answered", BRASS),
+    (f'sum(increase(doclens_questions_total{{result="not_found",{T}}}[1h]))', "Not in the document", GREY),
+    (f'sum(increase(doclens_questions_total{{result="limit",{T}}}[1h]))', "Hit the limit", INK),
+    (f'sum(increase(doclens_questions_total{{result="error",{T}}}[1h]))', "Model not responding", RED),
 ])
 graph("Answer time", [
-    ("histogram_quantile(0.5, sum by (le) (rate(doclens_answer_seconds_bucket[15m])))", "Median", BRASS),
-    ("histogram_quantile(0.95, sum by (le) (rate(doclens_answer_seconds_bucket[15m])))", "Slowest 5%", RED),
+    (f"histogram_quantile(0.5, sum by (le) (rate(doclens_answer_seconds_bucket{{{T}}}[15m])))", "Median", BRASS),
+    (f"histogram_quantile(0.95, sum by (le) (rate(doclens_answer_seconds_bucket{{{T}}}[15m])))", "Slowest 5%", RED),
 ], unit="s")
 graph("Sign-ups and sign-ins per hour", [
     ("sum(increase(doclens_signups_total[1h]))", "Sign-ups", BRASS),
-    ('sum(increase(doclens_logins_total{result="ok"}[1h]))', "Sign-ins", GREEN),
-    ('sum(increase(doclens_logins_total{result="failed"}[1h]))', "Failed sign-ins", RED),
+    (f'sum(increase(doclens_logins_total{{result="ok",{T}}}[1h]))', "Sign-ins", GREEN),
+    (f'sum(increase(doclens_logins_total{{result="failed",{T}}}[1h]))', "Wrong passwords", RED),
 ], width=8)
 graph("Users", [
     ("doclens_active_users", "Current users (15 min)", BRASS),
     ("doclens_signed_in_users", "Signed in (7 days)", GREEN),
 ], width=8)
 graph("PDFs loaded per hour", [
-    ('sum(increase(doclens_uploads_total{result="ok"}[1h]))', "Loaded", BRASS),
-    ('sum(increase(doclens_uploads_total{result="failed"}[1h]))', "Failed", RED),
+    (f'sum(increase(doclens_uploads_total{{result="ok",{T}}}[1h]))', "Loaded", BRASS),
+    (f'sum(increase(doclens_uploads_total{{result="rejected",{T}}}[1h]))', "Not a readable PDF", GREY),
+    (f'sum(increase(doclens_uploads_total{{result="failed",{T}}}[1h]))', "Model not responding", RED),
 ], width=8)
 graph("CPU and memory", [
     ("doclens_cpu_percent", "CPU", BRASS),
@@ -153,7 +159,15 @@ graph("GPU", [
 ], unit="percent", max_value=100, no_value="No GPU on this machine")
 
 dashboard = {
-    "uid": "doclens-lite", "title": "DocLens Lite: 72-hour run", "tags": ["doclens"],
+    "uid": "doclens-lite", "title": "DocLens Lite", "tags": ["doclens"],
+    "templating": {"list": [{
+        "name": "traffic", "label": "Traffic", "type": "custom", "query": "real,test",
+        "current": {"text": "real", "value": "real"}, "includeAll": True, "allValue": ".*",
+        "options": [{"text": "All", "value": "$__all", "selected": False},
+                    {"text": "real", "value": "real", "selected": True},
+                    {"text": "test", "value": "test", "selected": False}],
+        "description": "real = people; test = the automated test (scripts/remote_test.py)",
+    }]},
     "time": {"from": "now-72h", "to": "now"}, "refresh": "30s", "timezone": "browser",
     "schemaVersion": 39, "editable": True, "panels": panels,
 }
