@@ -27,6 +27,7 @@ from pydantic import BaseModel
 import auth
 import feedback
 import metrics
+import review
 from pypdf import PdfReader
 
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
@@ -90,7 +91,9 @@ async def lifespan(_: FastAPI):
     auth.init_db()
     feedback.init_db()
     metrics.start()
+    stop_reminder = review.start()
     yield
+    stop_reminder.set()
 
 
 app = FastAPI(title="DocLens Lite", lifespan=lifespan)
@@ -360,8 +363,14 @@ class Question(BaseModel):
 class Vote(BaseModel):
     answer_id: int
     vote: str  # up / down
-    reason: str | None = None  # for down: wrong / missed / incomplete
+    reason: str | None = None  # for down (required): wrong / missed / incomplete / page
     expected: str | None = None  # optional: what the right answer is (used by scripts/remote_test.py)
+
+
+class ReviewDecision(BaseModel):
+    action: str  # approved / dismissed
+    expected: str | None = None  # the right answer, for the test set
+    page: int | None = None  # the page it is on
 
 
 class Credentials(BaseModel):
@@ -425,6 +434,7 @@ def me(user=Depends(auth.current_user)):
         "email": user["email"],
         "questions_left": questions_left(user),
         "document": doc.name if doc else None,
+        "admin": review.is_admin(user),
     }
 
 
@@ -529,7 +539,69 @@ def give_feedback(body: Vote, user=Depends(auth.current_user)):
         raise HTTPException(400, "Vote up or down.")
     if body.reason is not None and body.reason not in feedback.REASONS:
         raise HTTPException(400, "Unknown reason.")
+    if body.vote == "down" and body.reason is None:
+        # A reason makes careless or mischievous thumbs-downs cost an extra click,
+        # and tells the reviewer what to look for.
+        raise HTTPException(400, "Say what went wrong.")
     if not feedback.vote(user["id"], body.answer_id, body.vote, body.reason, body.expected):
         raise HTTPException(404, "Answer not found.")
     metrics.seen(user["id"])
     return {"ok": True}
+
+
+# Daily review of thumbs-downs (see review.py). Only emails in ADMIN_EMAILS get in.
+
+def admin_user(user=Depends(auth.current_user)):
+    if not review.is_admin(user):
+        raise HTTPException(403, "Only admins can review answers. Add your email to ADMIN_EMAILS.")
+    return user
+
+
+@app.get("/review")
+def review_page():
+    return FileResponse(os.path.join(HERE, "static", "review.html"))
+
+
+FILLER = {"must", "should", "will", "would", "could", "that", "this", "there", "their", "they", "your",
+          "with", "from", "have", "been", "does", "document", "says", "according"}
+
+
+def stem(word: str) -> str:
+    """Rough word stem, so "giving" matches "give" and "months" matches "month"."""
+    short = re.sub(r"(ing|ed|es|s|e)$", "", word)
+    return short if len(short) >= 3 else word
+
+
+def quote_supports(answer: str, quotes: list[dict]) -> bool:
+    """True when the quotes shown under an answer back it up: every number in the
+    answer is in them, and most of its other meaningful words are too.
+
+    A first check for the reviewer, not a verdict: a thumbs-down on an answer
+    its own quote supports is often a mistake (or mischief), so it can be
+    dismissed quickly. The quote always comes from the cited page, so this asks
+    whether the page says what the answer says."""
+    if not quotes:
+        return False
+    claim = {stem(w) for w in words(re.sub(r"\[p\.[^\]]*\]", " ", answer))} - FILLER
+    quoted = {stem(w) for q in quotes for w in words(q["text"])}
+    numbers = {w for w in claim if any(ch.isdigit() for ch in w)}
+    if len(claim) < 2 or not numbers <= quoted:
+        return False
+    return len(claim & quoted) / len(claim) >= 0.7
+
+
+@app.get("/api/review")
+def review_list(_=Depends(admin_user)):
+    answers = feedback.to_review()
+    for item in answers:
+        item["quote_supports"] = quote_supports(item["answer"], item["quotes"])
+    return {"answers": answers, "reminders": review.channels()}
+
+
+@app.post("/api/review/{answer_id}")
+def review_decide(answer_id: int, body: ReviewDecision, _=Depends(admin_user)):
+    if body.action not in feedback.REVIEW_ACTIONS:
+        raise HTTPException(400, "Approve or dismiss.")
+    if not feedback.review(answer_id, body.action, body.expected, body.page):
+        raise HTTPException(404, "Answer not found.")
+    return {"ok": True, "left": feedback.to_review_count()}

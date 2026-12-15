@@ -35,6 +35,18 @@ services:
       OLLAMA_URL: http://ollama:11434
       DB_PATH: /data/doclens.db
       QUESTIONS_PER_USER: ${QUESTIONS_PER_USER:-15}
+      # Daily review of wrong answers (see review.py): who can open /review, and where the reminder goes.
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      REVIEW_HOUR: ${REVIEW_HOUR:-9}
+      REVIEW_TIMEZONE: ${REVIEW_TIMEZONE:-Europe/London}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      REVIEW_EMAIL_TO: ${REVIEW_EMAIL_TO:-}
     volumes:
       - appdata:/data
     depends_on:

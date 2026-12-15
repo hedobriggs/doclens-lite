@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wrong answers to review · DocLens Lite</title>
+<style>
+  :root {
+    --ink: #14181d; --ink-soft: #4a4f55; --paper: #f5f1e8; --card: #fffdf8;
+    --line: #e2dccd; --brass: #a8843f; --brass-soft: #f1e6cc; --red: #a33a2c;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink);
+         font: 17px/1.55 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  main { max-width: 820px; margin: 0 auto; padding: 40px 24px 64px; }
+  h1 { font: 400 38px/1.1 Georgia, "Times New Roman", serif; margin: 0 0 6px; }
+  .lead { margin: 0 0 26px; color: var(--ink-soft); }
+  a { color: var(--ink); font-weight: 600; text-underline-offset: 3px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; margin-bottom: 16px; }
+  .meta { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; }
+  .supported { display: inline-block; background: #dcebd7; color: #2f5d27; font-weight: 600; font-size: 13px;
+               border-radius: 999px; padding: 2px 10px; margin-left: 6px; }
+  .reason { display: inline-block; background: #f6dfd9; color: var(--red); font-weight: 600; font-size: 13px;
+            border-radius: 999px; padding: 2px 10px; margin-left: 6px; }
+  .label { font-size: 12px; font-weight: 600; letter-spacing: 1.1px; text-transform: uppercase; color: var(--brass); margin: 12px 0 2px; }
+  .question { font-size: 19px; font-weight: 600; margin: 0; }
+  .answer { margin: 0; white-space: pre-line; }
+  blockquote { margin: 6px 0 0; padding: 8px 12px; border-left: 3px solid var(--brass); background: var(--brass-soft); border-radius: 6px; font-size: 15px; }
+  .fix { display: grid; grid-template-columns: 1fr 110px; gap: 10px; margin-top: 14px; }
+  .fix input { font: inherit; font-size: 16px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+  .actions { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+  button { font: inherit; font-weight: 600; font-size: 15px; border-radius: 10px; padding: 9px 16px; cursor: pointer;
+           border: 1px solid var(--ink); background: var(--ink); color: var(--paper); }
+  button.secondary { background: transparent; color: var(--ink); border-color: var(--line); }
+  button:disabled { opacity: .5; cursor: wait; }
+  .empty { text-align: center; padding: 40px 22px; }
+  .muted { color: var(--ink-soft); font-size: 15px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <p class="muted"><a href="/">← Back to DocLens Lite</a></p>
+  <h1>Wrong answers to review</h1>
+  <p class="lead" id="summary">Loading…</p>
+  <div id="list"></div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const when = (t) => new Date(t * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+
+async function call(url, options) {
+  const response = await fetch(url, options);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw Object.assign(new Error(data.detail || "Something went wrong."), { status: response.status });
+  return data;
+}
+
+function summary(count, reminders) {
+  const reminder = reminders.length
+    ? `You get a ${reminders.join(" and ")} reminder each morning while anything is waiting.`
+    : "Daily reminders are off: set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID to get one.";
+  $("summary").textContent = count
+    ? `${count} thumbs-down ${count === 1 ? "answer is" : "answers are"} waiting. Approve the ones that really were wrong (add the right answer and they go into your test set), dismiss the rest. ${reminder}`
+    : `Nothing to review. ${reminder}`;
+  if (!count) $("list").innerHTML = '<div class="card empty"><p class="question">All caught up</p><p class="muted">New thumbs-downs will show here.</p></div>';
+}
+
+function render(item) {
+  const card = document.createElement("section");
+  card.className = "card";
+  const quotes = item.quotes.map((q) => `<blockquote>p. ${q.page}: ${escapeHtml(q.text)}</blockquote>`).join("");
+  card.innerHTML = `
+    <p class="meta">${escapeHtml(item.user)} · ${escapeHtml(item.document)} · asked ${when(item.asked_at)}
+      <span class="reason">${escapeHtml(item.reason)}</span>
+      ${item.quote_supports ? '<span class="supported" title="Every number and most words in the answer appear in the quote from the cited page. Check it, then dismiss if it is right.">Answer looks correct: its quote backs it up</span>' : ""}</p>
+    <p class="question">${escapeHtml(item.question)}</p>
+    <div class="label">DocLens answered</div>
+    <p class="answer">${escapeHtml(item.answer)}</p>
+    ${quotes}
+    <div class="fix">
+      <input class="expected" placeholder="The right answer (needed to approve)" value="${escapeHtml(item.expected)}">
+      <input class="page" type="number" min="1" placeholder="Page" value="${item.pages[0] || ""}">
+    </div>
+    <div class="actions">
+      <button class="approve">Approve: really wrong, add to test set</button>
+      <button class="secondary dismiss">Dismiss: answer was fine</button>
+    </div>`;
+  const decide = async (action) => {
+    const expected = card.querySelector(".expected").value.trim();
+    if (action === "approved" && !expected) { card.querySelector(".expected").focus(); return; }
+    card.querySelectorAll("button").forEach((b) => (b.disabled = true));
+    try {
+      const page = parseInt(card.querySelector(".page").value, 10) || null;
+      const result = await call(`/api/review/${item.id}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, expected: expected || null, page }),
+      });
+      card.remove();
+      summary(result.left, window.reminders);
+    } catch (error) {
+      alert(error.message);
+      card.querySelectorAll("button").forEach((b) => (b.disabled = false));
+    }
+  };
+  card.querySelector(".approve").addEventListener("click", () => decide("approved"));
+  card.querySelector(".dismiss").addEventListener("click", () => decide("dismissed"));
+  return card;
+}
+
+(async () => {
+  try {
+    const data = await call("/api/review");
+    window.reminders = data.reminders;
+    summary(data.answers.length, data.reminders);
+    data.answers.forEach((item) => $("list").appendChild(render(item)));
+  } catch (error) {
+    $("summary").innerHTML = error.status === 401
+      ? 'Sign in first, then come back. <a href="/">Sign in</a>'
+      : escapeHtml(error.message);
+  }
+})();
+</script>
+</body>
+</html>

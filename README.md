@@ -178,7 +178,7 @@ The RAG pipeline is the first 150 lines of [`app.py`](app.py). The page is plain
 
 ## Answer feedback
 
-Under every answer people can click **👍 Yes** or **👎 No** ("Was this answer right?"), and after a 👎 optionally say why: *Wrong answer*, *It's in the document* (search missed it) or *Incomplete*. One vote per answer, and it can be changed.
+Under every answer people can click **👍 Yes** or **👎 No** ("Was this answer right?"), and after a 👎 say why: *Wrong answer*, *It's in the document* (search missed it), *Wrong page* or *Incomplete*. One vote per answer, and it can be changed.
 
 [`feedback.py`](feedback.py) saves every answer in the SQLite file: the question, the answer, the cited pages and the quotes shown. It never saves the document itself. The page tells people their rating is saved to help improve answers.
 
@@ -194,6 +194,42 @@ cd /app && DB_PATH=/workspace/doclens/doclens.db /venv/bin/python feedback.py
 ```
 
 The CSV includes each person's email, so treat it as private.
+
+### Daily review of wrong answers
+
+Every 👎 from a real person waits on the **Wrong answers to review** page (`/review`) until you decide:
+
+- **Approve** when the answer really was wrong. Type the right answer and its page: it goes into your test set.
+- **Dismiss** when the answer was fine, or not worth a test.
+
+A 👎 is only saved once the person picks what went wrong (*Wrong answer*, *It's in the document*, *Wrong page* or *Incomplete*), and nothing changes until you approve it. To spot careless or mischievous ratings, a card is marked **Answer looks correct** when every number and most of the words in the answer appear in the quote from the cited page. It's a hint, not a verdict (it can't see a "not" that flips the meaning), so check the quote, then dismiss.
+
+Only emails in `ADMIN_EMAILS` can open the page; they also see a *Review wrong answers* link next to *Sign out*. Grafana shows the count as **To review**.
+
+**The reminder.** Each morning (9 AM UK time by default), if anything is waiting, DocLens Lite sends you one message: *"DocLens Lite: 3 wrong answers to review"* with a link to the page. Days with nothing to review send nothing, and once you've cleared the list the messages stop. The app sends it, so it only goes out while the app (or the RunPod pod) is running; if it was off at 9, it sends when it next starts that day.
+
+Set up Telegram (free, no card):
+
+1. In Telegram, message **@BotFather**, send `/newbot`, pick a name. It replies with a **bot token**.
+2. Send any message to your new bot, then open `https://api.telegram.org/bot<token>/getUpdates` in a browser and copy the number after `"chat":{"id":`. That's your **chat id**.
+3. Start DocLens Lite with these set (on RunPod: Edit Pod → Environment Variables):
+
+```bash
+ADMIN_EMAILS=you@example.com PUBLIC_URL=https://your-doclens-address \
+TELEGRAM_BOT_TOKEN=123456:ABC... TELEGRAM_CHAT_ID=987654321 bash mac.sh start
+```
+
+Check it works now, without waiting for the morning: `docker compose exec app python review.py send-test` (RunPod web terminal: `cd /app && DB_PATH=/workspace/doclens/doclens.db /venv/bin/python review.py send-test`).
+
+Email works too instead of (or as well as) Telegram: set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `REVIEW_EMAIL_TO` (for Gmail: `smtp.gmail.com`, port 587, and an app password).
+
+Approved questions as JSON, in the same shape as [`tests/remote/questions.json`](tests/remote/questions.json):
+
+```bash
+docker compose exec app python feedback.py --approved > approved-questions.json
+```
+
+The document itself is never saved, so keep a copy of the PDF if you want to re-run an approved question later.
 
 ## Monitoring
 
@@ -245,9 +281,11 @@ Grafana is set up from files in [`monitoring/`](monitoring): the Prometheus data
 ```
 app.py                         the RAG pipeline and the API
 auth.py                        accounts, sessions and the question limit
-feedback.py                    saved answers, thumbs up/down, and the CSV export
+feedback.py                    saved answers, thumbs up/down, the review list and the CSV export
+review.py                      the daily "wrong answers to review" reminder (Telegram or email)
 metrics.py                     Prometheus metrics
 static/index.html              the page you see
+static/review.html             the review page for admins (/review)
 samples/tenancy-agreement.pdf  an invented 3-page agreement to try
 monitoring/                    Prometheus config, Grafana data source and dashboard
 docker-compose.yml             Ollama + models + app + Prometheus + Grafana
@@ -272,6 +310,11 @@ scripts/                       sample PDF, dashboard, screenshots and the image 
 | `MAX_UPLOAD_MB` | `10` | Largest PDF accepted |
 | `DB_PATH` | `data/doclens.db` | The SQLite file for accounts |
 | `METRICS_PORT` | `9100` | Port for Prometheus metrics (`0` turns it off) |
+| `ADMIN_EMAILS` | none | Comma-separated emails that can open `/review` |
+| `PUBLIC_URL` | none | The address people open, so the reminder links to `/review` |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | none | Where the daily review reminder goes |
+| `REVIEW_HOUR`, `REVIEW_TIMEZONE` | `9`, `Europe/London` | When the reminder goes out |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `REVIEW_EMAIL_TO` | none, `587` | Email reminder instead of (or as well as) Telegram |
 | `GRAFANA_PASSWORD` | `doclens` locally, random on RunPod if unset | Grafana `admin` password (and Prometheus's on RunPod) |
 
 ## Tests and CI

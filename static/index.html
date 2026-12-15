@@ -75,6 +75,7 @@
   .feedback .note { font-size: 13px; color: var(--ink-soft); margin: 8px 0 0; }
   .hidden { display: none !important; }
   .userbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: -16px 0 22px; font-size: 15px; color: var(--ink-soft); }
+  a.linklike { margin-right: 14px; }
   .linklike { background: none; border: none; color: var(--ink); padding: 0; font-weight: 600; font-size: 15px; text-decoration: underline; text-underline-offset: 3px; }
   form.auth { display: grid; gap: 12px; max-width: 420px; }
   form.auth input {
@@ -104,7 +105,8 @@
 
   <div class="userbar hidden" id="userbar">
     <span id="who"></span>
-    <button class="linklike" id="logout" type="button">Sign out</button>
+    <span><a class="linklike hidden" id="review-link" href="/review">Review wrong answers</a>
+    <button class="linklike" id="logout" type="button">Sign out</button></span>
   </div>
 
   <div class="hidden" id="workspace">
@@ -140,6 +142,7 @@
         <span class="muted">What went wrong?</span>
         <button class="secondary" type="button" data-reason="wrong">Wrong answer</button>
         <button class="secondary" type="button" data-reason="missed">It's in the document</button>
+        <button class="secondary" type="button" data-reason="page">Wrong page</button>
         <button class="secondary" type="button" data-reason="incomplete">Incomplete</button>
       </div>
       <p class="note" id="feedback-note">Your rating is saved with the question and answer to help improve answers. You can change it at any time.</p>
@@ -173,6 +176,7 @@ function showUser(me) {
   $("who").textContent = `Signed in as ${me.email} · ${questionsLeft} questions left`;
   $("auth-card").classList.add("hidden");
   $("userbar").classList.remove("hidden");
+  $("review-link").classList.toggle("hidden", !me.admin);
   $("workspace").classList.remove("hidden");
   if (me.document) {
     setStatus(`<span class="doc-name">${escapeHtml(me.document)}</span> · ready`);
@@ -325,7 +329,8 @@ $("ask").addEventListener("submit", async (event) => {
     $("ask-btn").disabled = false;
   }
 });
-// Feedback: one vote per answer, which can be changed; a reason is optional.
+// Feedback: one vote per answer, which can be changed. A thumbs down is only
+// saved once a reason is picked.
 let answerId = null;
 let myVote = null;
 let myReason = null;
@@ -351,9 +356,7 @@ async function sendFeedback() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ answer_id: answerId, vote: myVote, reason: myReason }),
     });
-    $("feedback-note").textContent = myVote === "up" || myReason
-      ? "Thanks, your feedback was saved."
-      : "Thanks, your feedback was saved. If you like, tell us what went wrong.";
+    $("feedback-note").textContent = "Thanks, your feedback was saved.";
   } catch (e) {
     $("feedback-note").innerHTML = `<span class="error">${escapeHtml(e.message)}</span>`;
   }
@@ -364,10 +367,15 @@ document.querySelectorAll("#feedback [data-vote]").forEach((button) => button.ad
   if (myVote === "up") myReason = null;
   $("reasons").classList.toggle("hidden", myVote !== "down");
   paintFeedback();
+  if (myVote === "down" && !myReason) {
+    $("feedback-note").textContent = "Pick what went wrong to save your rating.";
+    return;
+  }
   sendFeedback();
 }));
 document.querySelectorAll("#feedback [data-reason]").forEach((button) => button.addEventListener("click", () => {
   myReason = button.dataset.reason;
+  myVote = "down";
   paintFeedback();
   sendFeedback();
 }));
