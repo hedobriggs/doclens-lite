@@ -5,12 +5,12 @@
 # The log is in /workspaces/doclens-data/start.log.
 mkdir -p "$DATA_DIR"
 for cmd in /proc/[0-9]*/cmdline; do
-  if tr '\0' ' ' < "$cmd" 2> /dev/null | grep -qE '^(/bin/sh )?/start.sh|uvicorn app:app'; then
+  if tr '\0' ' ' < "$cmd" 2> /dev/null | grep -qE '^((/bin/)?sh )?/start\.sh|uvicorn app:app'; then
     echo "DocLens Lite is already running. Log: tail -f $DATA_DIR/start.log"
     exit 0
   fi
 done
 cd /app
-setsid /start.sh > "$DATA_DIR/start.log" 2>&1 < /dev/null &
+setsid sh /start.sh > "$DATA_DIR/start.log" 2>&1 < /dev/null &
 echo "DocLens Lite is starting. The first start downloads the models (a few minutes)."
 echo "Watch it with: tail -f $DATA_DIR/start.log"
