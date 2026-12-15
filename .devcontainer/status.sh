@@ -1,5 +1,7 @@
 #!/bin/sh
-# Shown in the terminal when you open the codespace.
+# Shown in the terminal when you open the codespace. Also starts DocLens Lite
+# if it is not running.
+sh "$(dirname "$0")/start.sh" > /dev/null
 cat <<TEXT
 
   DocLens Lite

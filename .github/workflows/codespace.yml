@@ -9,8 +9,6 @@ jobs:
   codespace:
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    env:
-      GRAFANA_PASSWORD: ci-only-password
     steps:
       - name: Free disk space (the image is large)
         run: |
@@ -21,7 +19,7 @@ jobs:
       - name: Start the dev container
         run: |
           npm install -g @devcontainers/cli
-          devcontainer up --workspace-folder . --remote-env GRAFANA_PASSWORD=$GRAFANA_PASSWORD | tee up.json
+          devcontainer up --workspace-folder . | tee up.json
           id=$(tail -n 1 up.json | jq -r .containerId)
           ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$id")
           echo "CONTAINER=$id" >> "$GITHUB_ENV"
@@ -35,6 +33,8 @@ jobs:
             sleep 5
           done
           docker exec "$CONTAINER" cat /workspaces/doclens-data/start.log
+          # No GRAFANA_PASSWORD was given, so it made one and saved it, as in a codespace.
+          echo "GRAFANA_PASSWORD=$(docker exec "$CONTAINER" cat /workspaces/doclens-data/grafana-password.txt)" >> "$GITHUB_ENV"
       - name: Check sign-up, answers, metrics and Grafana
         run: sh scripts/check_image.sh
       - name: Time answers on CPU
@@ -51,7 +51,7 @@ jobs:
       - name: Restart keeps the same data and starts again
         run: |
           docker stop "$CONTAINER"
-          devcontainer up --workspace-folder . --remote-env GRAFANA_PASSWORD=$GRAFANA_PASSWORD > /dev/null
+          devcontainer up --workspace-folder . > /dev/null
           ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$CONTAINER")
           APP_URL=http://$ip:8000
           for i in $(seq 1 60); do curl -sf "$APP_URL/" > /dev/null && break; sleep 5; done
