@@ -1,0 +1,61 @@
+# Starts the Codespaces setup (.devcontainer) the way Codespaces does, on a
+# 4-core machine like the codespace, checks it end to end and times answers on CPU.
+name: Codespace check
+on:
+  push:
+    paths: [".devcontainer/**", "runpod/start.sh", "scripts/check_image.sh", ".github/workflows/codespace.yml"]
+  workflow_dispatch:
+jobs:
+  codespace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      GRAFANA_PASSWORD: ci-only-password
+    steps:
+      - name: Free disk space (the image is large)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker system prune -af > /dev/null
+          nproc; free -g; df -h /
+      - uses: actions/checkout@v4
+      - name: Start the dev container
+        run: |
+          npm install -g @devcontainers/cli
+          devcontainer up --workspace-folder . --remote-env GRAFANA_PASSWORD=$GRAFANA_PASSWORD | tee up.json
+          id=$(tail -n 1 up.json | jq -r .containerId)
+          ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$id")
+          echo "CONTAINER=$id" >> "$GITHUB_ENV"
+          echo "APP_URL=http://$ip:8000" >> "$GITHUB_ENV"
+          echo "GRAFANA_URL=http://$ip:3000" >> "$GITHUB_ENV"
+          echo "PROMETHEUS_URL=http://$ip:9090" >> "$GITHUB_ENV"
+      - name: Wait until it is ready
+        run: |
+          for i in $(seq 1 120); do
+            docker exec "$CONTAINER" grep -q "is ready" /workspaces/doclens-data/start.log && break
+            sleep 5
+          done
+          docker exec "$CONTAINER" cat /workspaces/doclens-data/start.log
+      - name: Check sign-up, answers, metrics and Grafana
+        run: sh scripts/check_image.sh
+      - name: Time answers on CPU
+        run: |
+          jar=/tmp/timer.cookies
+          curl -sf -c $jar -X POST "$APP_URL/api/signup" -H 'Content-Type: application/json' \
+            -d '{"email": "timer@example.com", "password": "password-timer"}'
+          curl -sf -b $jar -X POST "$APP_URL/api/sample" > /dev/null
+          for q in "Can I keep a cat?" "How much is the deposit?" "How much notice do I need to give?" "Is there a gym?"; do
+            curl -s -b $jar -o /tmp/a.json -w "%{time_total}s  $q\n" -X POST "$APP_URL/api/ask" \
+              -H 'Content-Type: application/json' -d "{\"question\": \"$q\"}" | tee -a "$GITHUB_STEP_SUMMARY"
+            cat /tmp/a.json; echo
+          done
+      - name: Restart keeps the same data and starts again
+        run: |
+          docker stop "$CONTAINER"
+          devcontainer up --workspace-folder . --remote-env GRAFANA_PASSWORD=$GRAFANA_PASSWORD > /dev/null
+          ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$CONTAINER")
+          APP_URL=http://$ip:8000
+          for i in $(seq 1 60); do curl -sf "$APP_URL/" > /dev/null && break; sleep 5; done
+          curl -sf -c /tmp/again -X POST "$APP_URL/api/login" -H 'Content-Type: application/json' \
+            -d '{"email": "timer@example.com", "password": "password-timer"}'
+      - if: failure()
+        run: docker exec "$CONTAINER" sh -c 'tail -n 60 /workspaces/doclens-data/*.log' || true
