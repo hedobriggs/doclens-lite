@@ -133,10 +133,10 @@ Metrics are served on http://localhost:9100/metrics. Point your own Prometheus a
 
 A free GitHub account is all you need: no card, no other sign-ups. GitHub gives every personal account [120 core-hours a month](https://docs.github.com/en/billing/concepts/product-billing/github-codespaces) of Codespaces for free. This setup uses a 4-core machine, so that is about **30 hours a month**. Without a card on file GitHub simply stops it when the free hours run out; it never charges you.
 
-There is no GPU, so the model runs on the CPU and **an answer takes about TIMING**. Fine for a demo, slower than RunPod.
+There is no GPU, so the model (Llama 3.1 8B, as on RunPod) runs on the CPU. On a 4-core GitHub machine, answers about the sample tenancy agreement took **2 to 7 seconds** and were all right. Long PDFs take longer, and when several people ask at once they wait their turn. Fine for a demo; RunPod is the faster choice for a crowd.
 
 1. Click the **Open in GitHub Codespaces** button above, then **Create new codespace**. It opens an editor in your browser.
-2. Wait. The first start downloads the image and the two models, about 5 minutes. The terminal shows the progress (`tail -f /workspaces/doclens-data/start.log`) and says `DocLens Lite is ready on port 8000` when it is done.
+2. Wait. The first start downloads the image and the two models (about 5 GB), roughly 5 minutes. The terminal shows the progress (`tail -f /workspaces/doclens-data/start.log`) and says `DocLens Lite is ready on port 8000` when it is done.
 3. Open the **PORTS** tab at the bottom. Right-click port **8000** → **Port Visibility** → **Public**. Copy its **Forwarded Address** (it looks like `https://<name>-8000.app.github.dev`). That is the link you share. Visitors may see a one-time GitHub notice first and click **Continue**.
 4. Port **3000** is Grafana. Leave it **Private**: only you, signed in to GitHub, can open it. Sign in as `admin` with the password the terminal shows when you open it.
 
