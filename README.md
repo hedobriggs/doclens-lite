@@ -127,6 +127,27 @@ Metrics are served on http://localhost:9100/metrics. Point your own Prometheus a
 
 </details>
 
+## Run it free in the cloud (GitHub Codespaces)
+
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/hedobriggs/doclens-lite?quickstart=1)
+
+A free GitHub account is all you need: no card, no other sign-ups. GitHub gives every personal account [120 core-hours a month](https://docs.github.com/en/billing/concepts/product-billing/github-codespaces) of Codespaces for free. This setup uses a 4-core machine, so that is about **30 hours a month**. Without a card on file GitHub simply stops it when the free hours run out; it never charges you.
+
+There is no GPU, so the model runs on the CPU and **an answer takes about TIMING**. Fine for a demo, slower than RunPod.
+
+1. Click the **Open in GitHub Codespaces** button above, then **Create new codespace**. It opens an editor in your browser.
+2. Wait. The first start downloads the image and the two models, about 5 minutes. The terminal shows the progress (`tail -f /workspaces/doclens-data/start.log`) and says `DocLens Lite is ready on port 8000` when it is done.
+3. Open the **PORTS** tab at the bottom. Right-click port **8000** → **Port Visibility** → **Public**. Copy its **Forwarded Address** (it looks like `https://<name>-8000.app.github.dev`). That is the link you share. Visitors may see a one-time GitHub notice first and click **Continue**.
+4. Port **3000** is Grafana. Leave it **Private**: only you, signed in to GitHub, can open it. Sign in as `admin` with the password the terminal shows when you open it.
+
+**Good to know**
+
+- **It goes to sleep.** A codespace stops after 30 minutes without you using it (people using the app don't count). To make that longer, set **Default idle timeout** to 240 minutes at [github.com/settings/codespaces](https://github.com/settings/codespaces). To wake it, open [github.com/codespaces](https://github.com/codespaces) and click it: everything starts again by itself, with the same link.
+- **Stop it** when you are done, to save hours: [github.com/codespaces](https://github.com/codespaces) → **⋯** → **Stop codespace**.
+- **Your data stays.** Accounts, ratings and charts are kept in `/workspaces/doclens-data` through stops and restarts. Deleting the codespace deletes them. GitHub deletes a codespace that has been stopped for 30 days.
+- **Settings** (optional): add them at [github.com/settings/codespaces](https://github.com/settings/codespaces) → **New secret**, pick this repository, then restart the codespace. For example `GRAFANA_PASSWORD`, `QUESTIONS_PER_USER`, `ADMIN_EMAILS` and the `SMTP_...` settings for the daily review reminder.
+- **New version of the app?** In the codespace press F1 and run **Codespaces: Rebuild Container**. Your data is kept.
+
 ## Run it on a GPU in the cloud (RunPod)
 
 RunPod runs one container per pod, so this repo also publishes a single image with everything inside (Ollama, the app, Prometheus and Grafana): `ghcr.io/hedobriggs/doclens-lite:latest`, built from [`runpod/Dockerfile`](runpod/Dockerfile). On a GPU, answers come back much faster than on a laptop CPU.
@@ -294,6 +315,7 @@ docker-compose.lan.yml         added by mac.sh --lan: opens the ports to your Wi
 mac.sh                         start, stop and check the Mac version
 .github/workflows/             tests, the RunPod image, screenshots and the Mac deploy
 runpod/                        one image with everything inside, for RunPod
+.devcontainer/                 runs that image in GitHub Codespaces
 tests/                         tests that run without Ollama
 scripts/                       sample PDF, dashboard, screenshots and the image check
 ```
@@ -330,6 +352,7 @@ GitHub Actions also:
 
 - **Tests** on every push.
 - **Publish image**: builds the RunPod image, starts it, signs up three users, asks real questions, checks the numbers reached Prometheus and that Grafana and Prometheus refuse visitors without the password, and only then pushes the image.
+- **Codespace check**: starts the Codespaces setup the way Codespaces does, on a 4-core machine, runs the same checks, times answers on the CPU, and checks the data survives a restart.
 - **Deploy to my Mac**: on every push to `main`, restarts the Mac version on your own Mac through a self-hosted runner (see above).
 - **Demo screenshot**: runs the real model on a GitHub runner, asks the sample question in a browser and commits the screenshot and GIF above.
 - **Test a live server**: tests a running copy, for example your RunPod pod (see below).

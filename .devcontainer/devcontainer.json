@@ -8,7 +8,9 @@
   "hostRequirements": { "cpus": 4, "memory": "16gb" },
   // Models, accounts and monitoring data live here, so they survive a stop and
   // a rebuild (but not deleting the codespace).
-  "containerEnv": { "DATA_DIR": "/workspaces/doclens-data" },
+  // The 8B model (as on RunPod) answers far more accurately than the default 3B,
+  // and on a 4-core codespace it still answers in seconds for short documents.
+  "containerEnv": { "DATA_DIR": "/workspaces/doclens-data", "CHAT_MODEL": "llama3.1:8b" },
   // Started here rather than as the image's entrypoint, so Codespaces secrets
   // (GRAFANA_PASSWORD, ADMIN_EMAILS, SMTP_...) reach the app.
   "postStartCommand": "sh .devcontainer/start.sh",
