@@ -10,6 +10,12 @@ DATA=/data
 [ -d /workspace ] && DATA=/workspace/doclens
 [ -n "$DATA_DIR" ] && DATA=$DATA_DIR
 mkdir -p "$DATA/ollama" "$DATA/prometheus" "$DATA/grafana"
+
+# Optional settings file in the data folder, one NAME=value per line
+# (for example ADMIN_EMAILS=you@example.com). Used in Codespaces.
+if [ -f "$DATA/settings.env" ]; then
+  set -a; . "$DATA/settings.env"; set +a
+fi
 export OLLAMA_MODELS="$DATA/ollama"
 export DB_PATH="$DATA/doclens.db"
 

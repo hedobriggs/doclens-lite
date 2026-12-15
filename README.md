@@ -136,7 +136,7 @@ A free GitHub account is all you need: no card, no other sign-ups. GitHub gives 
 There is no GPU, so the model (Llama 3.1 8B, as on RunPod) runs on the CPU. On a 4-core GitHub machine, answers about the sample tenancy agreement took **2 to 7 seconds** and were all right. Long PDFs take longer, and when several people ask at once they wait their turn. Fine for a demo; RunPod is the faster choice for a crowd.
 
 1. Click the **Open in GitHub Codespaces** button above, then **Create new codespace**. It opens an editor in your browser.
-2. Wait. The first start downloads the image and the two models (about 5 GB), roughly 5 minutes. The terminal shows the progress (`tail -f /workspaces/doclens-data/start.log`) and says `DocLens Lite is ready on port 8000` when it is done.
+2. Wait. The first start downloads the image and the two models (about 5 GB), roughly 5 minutes. It starts by itself; to watch, run `tail -f /workspaces/doclens-data/start.log` in the terminal. It says `DocLens Lite is ready on port 8000` when it is done.
 3. Open the **PORTS** tab at the bottom. Right-click port **8000** → **Port Visibility** → **Public**. Copy its **Forwarded Address** (it looks like `https://<name>-8000.app.github.dev`). That is the link you share. Visitors may see a one-time GitHub notice first and click **Continue**.
 4. Port **3000** is Grafana. Leave it **Private**: only you, signed in to GitHub, can open it. Sign in as `admin` with the password the terminal shows when you open it.
 
@@ -145,7 +145,7 @@ There is no GPU, so the model (Llama 3.1 8B, as on RunPod) runs on the CPU. On a
 - **It goes to sleep.** A codespace stops after 30 minutes without you using it (people using the app don't count). To make that longer, set **Default idle timeout** to 240 minutes at [github.com/settings/codespaces](https://github.com/settings/codespaces). To wake it, open [github.com/codespaces](https://github.com/codespaces) and click it: everything starts again by itself, with the same link.
 - **Stop it** when you are done, to save hours: [github.com/codespaces](https://github.com/codespaces) → **⋯** → **Stop codespace**.
 - **Your data stays.** Accounts, ratings and charts are kept in `/workspaces/doclens-data` through stops and restarts. Deleting the codespace deletes them. GitHub deletes a codespace that has been stopped for 30 days.
-- **Settings** (optional): add them at [github.com/settings/codespaces](https://github.com/settings/codespaces) → **New secret**, pick this repository, then restart the codespace. For example `GRAFANA_PASSWORD`, `QUESTIONS_PER_USER`, `ADMIN_EMAILS` and the `SMTP_...` settings for the daily review reminder.
+- **Settings** (optional): in the codespace terminal, run `code /workspaces/doclens-data/settings.env`, write one setting per line (for example `ADMIN_EMAILS=you@example.com`, `QUESTIONS_PER_USER=10`, `GRAFANA_PASSWORD=...` or the `SMTP_...` settings for the daily review reminder), save, then restart the codespace. The file stays out of the repository.
 - **New version of the app?** In the codespace press F1 and run **Codespaces: Rebuild Container**. Your data is kept.
 
 ## Run it on a GPU in the cloud (RunPod)
