@@ -189,6 +189,8 @@ def test_feedback_is_saved_changeable_and_private(client, monkeypatch):
 
     assert client.post("/api/feedback", json={"answer_id": answer_id, "vote": "maybe"}).status_code == 400
     assert client.post("/api/feedback", json={"answer_id": answer_id, "vote": "down", "reason": "x"}).status_code == 400
+    # A thumbs down needs a reason.
+    assert client.post("/api/feedback", json={"answer_id": answer_id, "vote": "down"}).status_code == 400
 
     # Someone else can't vote on this answer.
     client.post("/api/logout")
@@ -350,7 +352,7 @@ def test_review_wrong_answers(client, monkeypatch):
     ids = [client.post("/api/ask", json={"question": q}).json()["answer_id"]
            for q in ("How much notice?", "Can I keep a cat?", "Who pays council tax?")]
     client.post("/api/feedback", json={"answer_id": ids[0], "vote": "down", "reason": "wrong"})
-    client.post("/api/feedback", json={"answer_id": ids[1], "vote": "down"})
+    client.post("/api/feedback", json={"answer_id": ids[1], "vote": "down", "reason": "page"})
     client.post("/api/feedback", json={"answer_id": ids[2], "vote": "up"})
 
     # Not an admin: no access, and no link on the main page.
@@ -399,7 +401,7 @@ def test_daily_review_reminder(client, monkeypatch):
     monkeypatch.setattr(app, "generate_answer", lambda q, p: "One month [p. 3].")
     client.post("/api/sample")
     answer_id = client.post("/api/ask", json={"question": "How much notice?"}).json()["answer_id"]
-    client.post("/api/feedback", json={"answer_id": answer_id, "vote": "down"})
+    client.post("/api/feedback", json={"answer_id": answer_id, "vote": "down", "reason": "wrong"})
 
     # Not before the review hour, then once that day, then again the next day if still waiting.
     assert review.check(datetime(2026, 12, 15, 8, 59, tzinfo=zone)) is None
@@ -421,3 +423,22 @@ def test_daily_review_reminder(client, monkeypatch):
     # No channel set up: nothing is sent.
     monkeypatch.delenv("TELEGRAM_BOT_TOKEN")
     assert review.check(datetime(2026, 12, 18, 9, 0, tzinfo=zone)) is None
+
+
+def test_review_flags_answers_their_quote_supports():
+    quote = [{"page": 3, "text": "Either party may end this agreement by giving two months' written notice."}]
+    assert app.quote_supports("You must give two months' written notice [p. 3].", quote)
+    # A number the quote doesn't have, or words it doesn't say, are not backed up.
+    assert not app.quote_supports("You must give 3 months' written notice [p. 3].", quote)
+    assert not app.quote_supports("The landlord keeps the deposit for repairs [p. 3].", quote)
+    assert not app.quote_supports("Two months [p. 3].", [])
+
+
+def test_review_list_shows_the_check(client, monkeypatch):
+    monkeypatch.setattr(app.review, "ADMIN_EMAILS", {"sam@example.com"})
+    monkeypatch.setattr(app, "generate_answer", lambda q, p: "The rent is £1,150 per month [p. 1].")
+    client.post("/api/sample")
+    answer_id = client.post("/api/ask", json={"question": "How much is the rent?"}).json()["answer_id"]
+    client.post("/api/feedback", json={"answer_id": answer_id, "vote": "down", "reason": "wrong"})
+    item = client.get("/api/review").json()["answers"][0]
+    assert item["quote_supports"] is True, item["quotes"]

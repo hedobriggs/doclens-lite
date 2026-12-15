@@ -27,6 +27,7 @@ REASONS = {
     "wrong": "The answer is wrong",
     "missed": "It's in the document but wasn't found",
     "incomplete": "The answer is incomplete",
+    "page": "The page cited is wrong",
 }
 
 
@@ -44,7 +45,7 @@ def init_db() -> None:
                 found INTEGER NOT NULL,   -- 0 when the answer was "could not find"
                 created_at REAL NOT NULL,
                 vote TEXT,                -- up / down / NULL (not rated)
-                reason TEXT,              -- for down: wrong / missed / incomplete
+                reason TEXT,              -- for down: wrong / missed / incomplete / page
                 voted_at REAL,
                 expected TEXT,            -- the right answer, when a test (or reviewer) gave one
                 expected_page INTEGER,    -- the page the right answer is on, when a reviewer gave it

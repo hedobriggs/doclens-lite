@@ -363,7 +363,7 @@ class Question(BaseModel):
 class Vote(BaseModel):
     answer_id: int
     vote: str  # up / down
-    reason: str | None = None  # for down: wrong / missed / incomplete
+    reason: str | None = None  # for down (required): wrong / missed / incomplete / page
     expected: str | None = None  # optional: what the right answer is (used by scripts/remote_test.py)
 
 
@@ -539,6 +539,10 @@ def give_feedback(body: Vote, user=Depends(auth.current_user)):
         raise HTTPException(400, "Vote up or down.")
     if body.reason is not None and body.reason not in feedback.REASONS:
         raise HTTPException(400, "Unknown reason.")
+    if body.vote == "down" and body.reason is None:
+        # A reason makes careless or mischievous thumbs-downs cost an extra click,
+        # and tells the reviewer what to look for.
+        raise HTTPException(400, "Say what went wrong.")
     if not feedback.vote(user["id"], body.answer_id, body.vote, body.reason, body.expected):
         raise HTTPException(404, "Answer not found.")
     metrics.seen(user["id"])
@@ -558,9 +562,40 @@ def review_page():
     return FileResponse(os.path.join(HERE, "static", "review.html"))
 
 
+FILLER = {"must", "should", "will", "would", "could", "that", "this", "there", "their", "they", "your",
+          "with", "from", "have", "been", "does", "document", "says", "according"}
+
+
+def stem(word: str) -> str:
+    """Rough word stem, so "giving" matches "give" and "months" matches "month"."""
+    short = re.sub(r"(ing|ed|es|s|e)$", "", word)
+    return short if len(short) >= 3 else word
+
+
+def quote_supports(answer: str, quotes: list[dict]) -> bool:
+    """True when the quotes shown under an answer back it up: every number in the
+    answer is in them, and most of its other meaningful words are too.
+
+    A first check for the reviewer, not a verdict: a thumbs-down on an answer
+    its own quote supports is often a mistake (or mischief), so it can be
+    dismissed quickly. The quote always comes from the cited page, so this asks
+    whether the page says what the answer says."""
+    if not quotes:
+        return False
+    claim = {stem(w) for w in words(re.sub(r"\[p\.[^\]]*\]", " ", answer))} - FILLER
+    quoted = {stem(w) for q in quotes for w in words(q["text"])}
+    numbers = {w for w in claim if any(ch.isdigit() for ch in w)}
+    if len(claim) < 2 or not numbers <= quoted:
+        return False
+    return len(claim & quoted) / len(claim) >= 0.7
+
+
 @app.get("/api/review")
 def review_list(_=Depends(admin_user)):
-    return {"answers": feedback.to_review(), "reminders": review.channels()}
+    answers = feedback.to_review()
+    for item in answers:
+        item["quote_supports"] = quote_supports(item["answer"], item["quotes"])
+    return {"answers": answers, "reminders": review.channels()}
 
 
 @app.post("/api/review/{answer_id}")

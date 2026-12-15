@@ -178,7 +178,7 @@ The RAG pipeline is the first 150 lines of [`app.py`](app.py). The page is plain
 
 ## Answer feedback
 
-Under every answer people can click **👍 Yes** or **👎 No** ("Was this answer right?"), and after a 👎 optionally say why: *Wrong answer*, *It's in the document* (search missed it) or *Incomplete*. One vote per answer, and it can be changed.
+Under every answer people can click **👍 Yes** or **👎 No** ("Was this answer right?"), and after a 👎 say why: *Wrong answer*, *It's in the document* (search missed it), *Wrong page* or *Incomplete*. One vote per answer, and it can be changed.
 
 [`feedback.py`](feedback.py) saves every answer in the SQLite file: the question, the answer, the cited pages and the quotes shown. It never saves the document itself. The page tells people their rating is saved to help improve answers.
 
@@ -201,6 +201,8 @@ Every 👎 from a real person waits on the **Wrong answers to review** page (`/r
 
 - **Approve** when the answer really was wrong. Type the right answer and its page: it goes into your test set.
 - **Dismiss** when the answer was fine, or not worth a test.
+
+A 👎 is only saved once the person picks what went wrong (*Wrong answer*, *It's in the document*, *Wrong page* or *Incomplete*), and nothing changes until you approve it. To spot careless or mischievous ratings, a card is marked **Answer looks correct** when every number and most of the words in the answer appear in the quote from the cited page. It's a hint, not a verdict (it can't see a "not" that flips the meaning), so check the quote, then dismiss.
 
 Only emails in `ADMIN_EMAILS` can open the page; they also see a *Review wrong answers* link next to *Sign out*. Grafana shows the count as **To review**.
 

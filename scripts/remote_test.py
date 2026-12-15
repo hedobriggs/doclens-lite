@@ -99,7 +99,7 @@ def contains(text: str, term: str) -> bool:
 
 def judge(question: dict, answer: str, pages: list[int]) -> tuple[bool, str, str]:
     """Whether an answer is right, why not, and the app's reason for a thumbs down
-    (wrong / missed / incomplete). Strict: the right fact AND the right page."""
+    (wrong / missed / page). Strict: the right fact AND the right page."""
     not_found = not pages or bool(NOT_FOUND_WORDS.search(answer))
     for term in question.get("none", []):
         if contains(answer, term):
@@ -113,7 +113,7 @@ def judge(question: dict, answer: str, pages: list[int]) -> tuple[bool, str, str
     if question.get("any") and not any(contains(answer, t) for t in question["any"]):
         return False, "wrong fact", "wrong"
     if question.get("page") and question["page"] not in pages:
-        return False, f"right fact, wrong page (cited p. {', '.join(map(str, pages))})", "incomplete"
+        return False, f"right fact, wrong page (cited p. {', '.join(map(str, pages))})", "page"
     return True, "", ""
 
 
@@ -338,7 +338,7 @@ def write_report(report: Report, args, base: str, started: float, documents: dic
         if wrong:
             lines += ["", "### Why answers were marked wrong", "", "| Reason | Answers |", "|---|---|"]
             for reason, label in (("wrong", "Wrong answer"), ("missed", "In the document but not found"),
-                                  ("incomplete", "Right fact, wrong page"), ("", "Error from the app")):
+                                  ("page", "Right fact, wrong page"), ("", "Error from the app")):
                 n = sum(1 for a in wrong if a.get("reason", "") == reason)
                 if n:
                     lines.append(f"| {label} | {n} |")

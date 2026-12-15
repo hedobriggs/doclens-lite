@@ -102,7 +102,8 @@ stat("To review", "doclens_answers_to_review", color=RED, width=4,
      "(sign in with an email in ADMIN_EMAILS). A daily Telegram or email reminder goes out while this is above 0.")
 panels.append({
     "type": "bargauge", "title": "Why answers were marked wrong", "datasource": DS, "gridPos": place(8, 4),
-    "description": "Wrong answer / It's in the document (search missed it) / Incomplete / No reason given. "
+    "description": "Wrong answer / It's in the document (search missed it) / Incomplete / Wrong page / "
+                   "No reason given (ratings from before a reason was required). "
                    "Export the list with: python feedback.py",
     "targets": [{"refId": "A", "expr": "doclens_feedback_reasons", "legendFormat": "{{reason}}",
                  "instant": True, "datasource": DS}],
@@ -112,7 +113,8 @@ panels.append({
                         {"matcher": {"id": "byName", "options": key},
                          "properties": [{"id": "displayName", "value": label}]}
                         for key, label in (("wrong", "Wrong answer"), ("missed", "It's in the document"),
-                                           ("incomplete", "Incomplete"), ("none", "No reason given"))]},
+                                           ("incomplete", "Incomplete"), ("page", "Wrong page"),
+                                           ("none", "No reason given"))]},
     "options": {"orientation": "vertical", "displayMode": "basic", "showUnfilled": True,
                 "reduceOptions": {"calcs": ["lastNotNull"]}},
 })

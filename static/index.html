@@ -142,6 +142,7 @@
         <span class="muted">What went wrong?</span>
         <button class="secondary" type="button" data-reason="wrong">Wrong answer</button>
         <button class="secondary" type="button" data-reason="missed">It's in the document</button>
+        <button class="secondary" type="button" data-reason="page">Wrong page</button>
         <button class="secondary" type="button" data-reason="incomplete">Incomplete</button>
       </div>
       <p class="note" id="feedback-note">Your rating is saved with the question and answer to help improve answers. You can change it at any time.</p>
@@ -328,7 +329,8 @@ $("ask").addEventListener("submit", async (event) => {
     $("ask-btn").disabled = false;
   }
 });
-// Feedback: one vote per answer, which can be changed; a reason is optional.
+// Feedback: one vote per answer, which can be changed. A thumbs down is only
+// saved once a reason is picked.
 let answerId = null;
 let myVote = null;
 let myReason = null;
@@ -354,9 +356,7 @@ async function sendFeedback() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ answer_id: answerId, vote: myVote, reason: myReason }),
     });
-    $("feedback-note").textContent = myVote === "up" || myReason
-      ? "Thanks, your feedback was saved."
-      : "Thanks, your feedback was saved. If you like, tell us what went wrong.";
+    $("feedback-note").textContent = "Thanks, your feedback was saved.";
   } catch (e) {
     $("feedback-note").innerHTML = `<span class="error">${escapeHtml(e.message)}</span>`;
   }
@@ -367,10 +367,15 @@ document.querySelectorAll("#feedback [data-vote]").forEach((button) => button.ad
   if (myVote === "up") myReason = null;
   $("reasons").classList.toggle("hidden", myVote !== "down");
   paintFeedback();
+  if (myVote === "down" && !myReason) {
+    $("feedback-note").textContent = "Pick what went wrong to save your rating.";
+    return;
+  }
   sendFeedback();
 }));
 document.querySelectorAll("#feedback [data-reason]").forEach((button) => button.addEventListener("click", () => {
   myReason = button.dataset.reason;
+  myVote = "down";
   paintFeedback();
   sendFeedback();
 }));

@@ -18,6 +18,8 @@
   a { color: var(--ink); font-weight: 600; text-underline-offset: 3px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; margin-bottom: 16px; }
   .meta { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; }
+  .supported { display: inline-block; background: #dcebd7; color: #2f5d27; font-weight: 600; font-size: 13px;
+               border-radius: 999px; padding: 2px 10px; margin-left: 6px; }
   .reason { display: inline-block; background: #f6dfd9; color: var(--red); font-weight: 600; font-size: 13px;
             border-radius: 999px; padding: 2px 10px; margin-left: 6px; }
   .label { font-size: 12px; font-weight: 600; letter-spacing: 1.1px; text-transform: uppercase; color: var(--brass); margin: 12px 0 2px; }
@@ -71,7 +73,8 @@ function render(item) {
   const quotes = item.quotes.map((q) => `<blockquote>p. ${q.page}: ${escapeHtml(q.text)}</blockquote>`).join("");
   card.innerHTML = `
     <p class="meta">${escapeHtml(item.user)} · ${escapeHtml(item.document)} · asked ${when(item.asked_at)}
-      <span class="reason">${escapeHtml(item.reason)}</span></p>
+      <span class="reason">${escapeHtml(item.reason)}</span>
+      ${item.quote_supports ? '<span class="supported" title="Every number and most words in the answer appear in the quote from the cited page. Check it, then dismiss if it is right.">Answer looks correct: its quote backs it up</span>' : ""}</p>
     <p class="question">${escapeHtml(item.question)}</p>
     <div class="label">DocLens answered</div>
     <p class="answer">${escapeHtml(item.answer)}</p>

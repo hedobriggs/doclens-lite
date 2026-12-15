@@ -677,7 +677,7 @@
         "w": 8,
         "h": 4
       },
-      "description": "Wrong answer / It's in the document (search missed it) / Incomplete / No reason given. Export the list with: python feedback.py",
+      "description": "Wrong answer / It's in the document (search missed it) / Incomplete / Wrong page / No reason given (ratings from before a reason was required). Export the list with: python feedback.py",
       "targets": [
         {
           "refId": "A",
@@ -734,6 +734,18 @@
               {
                 "id": "displayName",
                 "value": "Incomplete"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "page"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Wrong page"
               }
             ]
           },
