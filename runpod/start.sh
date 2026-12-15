@@ -5,16 +5,24 @@
 set -e
 
 # Keep models, accounts and monitoring data on the RunPod volume, so they
-# survive a pod restart.
+# survive a pod restart. DATA_DIR picks another place (Codespaces uses it).
 DATA=/data
 [ -d /workspace ] && DATA=/workspace/doclens
+[ -n "$DATA_DIR" ] && DATA=$DATA_DIR
 mkdir -p "$DATA/ollama" "$DATA/prometheus" "$DATA/grafana"
 export OLLAMA_MODELS="$DATA/ollama"
 export DB_PATH="$DATA/doclens.db"
 
+# Without GRAFANA_PASSWORD, make one up once and keep it in the data folder,
+# so it stays the same after a restart.
 if [ -z "$GRAFANA_PASSWORD" ]; then
-  GRAFANA_PASSWORD=$(head -c 12 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')
-  echo "GRAFANA_PASSWORD was not set. Generated one for this start: $GRAFANA_PASSWORD"
+  if [ -s "$DATA/grafana-password.txt" ]; then
+    GRAFANA_PASSWORD=$(cat "$DATA/grafana-password.txt")
+  else
+    GRAFANA_PASSWORD=$(head -c 12 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')
+    (umask 077; echo "$GRAFANA_PASSWORD" > "$DATA/grafana-password.txt")
+  fi
+  echo "GRAFANA_PASSWORD was not set. Using: $GRAFANA_PASSWORD (saved in $DATA/grafana-password.txt)"
 fi
 
 ollama serve > "$DATA/ollama.log" 2>&1 &
@@ -60,7 +68,7 @@ echo "Downloading models (first start only)..."
 ollama pull "$CHAT_MODEL"
 ollama pull "$EMBED_MODEL"
 
-# Load both models into the GPU now, so the first person doesn't wait a minute
+# Load both models into memory now, so the first person doesn't wait a minute
 # or two for it. OLLAMA_KEEP_ALIVE (set in the image) keeps them loaded.
 echo "Loading the models into memory..."
 /venv/bin/python - <<'PY' || true

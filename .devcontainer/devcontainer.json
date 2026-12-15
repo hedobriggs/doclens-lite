@@ -1,0 +1,21 @@
+// Runs DocLens Lite in GitHub Codespaces: free with a GitHub account, no card.
+// It uses the same all-in-one image as RunPod (Ollama, the app, Prometheus and
+// Grafana) and starts everything when the codespace starts. No GPU, so the
+// model runs on 4 CPU cores and answers take longer than on RunPod.
+{
+  "name": "DocLens Lite",
+  "image": "ghcr.io/hedobriggs/doclens-lite:latest",
+  "hostRequirements": { "cpus": 4, "memory": "16gb" },
+  // Models, accounts and monitoring data live here, so they survive a stop and
+  // a rebuild (but not deleting the codespace).
+  "containerEnv": { "DATA_DIR": "/workspaces/doclens-data" },
+  // Started here rather than as the image's entrypoint, so Codespaces secrets
+  // (GRAFANA_PASSWORD, ADMIN_EMAILS, SMTP_...) reach the app.
+  "postStartCommand": "sh .devcontainer/start.sh",
+  "postAttachCommand": "sh .devcontainer/status.sh",
+  "forwardPorts": [8000, 3000],
+  "portsAttributes": {
+    "8000": { "label": "DocLens Lite (the link to share)", "onAutoForward": "notify" },
+    "3000": { "label": "Grafana (keep private)", "onAutoForward": "silent" }
+  }
+}
