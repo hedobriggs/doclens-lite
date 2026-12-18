@@ -208,6 +208,8 @@ NOW_WORDS = re.compile(r"\b(now|current|currently|present|today|latest)\b", re.I
 UNFINISHED = re.compile(
     r"\b(in progress|in preparation|preparing for|pursuing|working towards|studying for|"
     r"not yet|expected (in|by) \w+|due to (complete|finish))\b", re.I)
+# "Yes," or "No [p. 2]" but not "No pets may be kept", which is a quote.
+YES_NO_LEAD = re.compile(r"^\s*(yes|no)\b(?:[,.;:!]\s*|\s*(?=\[)|\s*$)", re.I)
 YES_NO = re.compile(r"^\s*(is|are|was|were|do|does|did|has|have|had|can|could|will|would|should)\b", re.I)
 
 
@@ -289,7 +291,8 @@ def check_unrelated_no(question: str, answer: str, sources: list[dict]) -> str |
     best line it can point at is about something else. If neither the answer nor
     its quotes mention any of the question's key terms, the honest answer is that
     the document doesn't mention it. Returns that answer, or None to keep it."""
-    if not (YES_NO.search(question) and re.match(r"\s*no\b", answer, re.I)):
+    if not (YES_NO.search(question) and YES_NO_LEAD.match(answer)
+            and YES_NO_LEAD.match(answer).group(1).lower() == "no"):
         return None
     terms = key_terms(question)
     if not terms:
@@ -336,6 +339,125 @@ def tidy_answer(answer: str, page_count: int) -> tuple[str, bool]:
         no = "No. " if re.match(r"\s*no\b", answer, re.I) else ""
         return no + sentence[0].upper() + sentence[1:], False
     return answer, True
+
+
+# Keeping answers to the document's own words -----------------------------------
+# A small model rewords what it reads, and a reworded sentence can say more than
+# the document does (it once wrote that a right is "guaranteed" when the Act
+# only says everyone "is entitled" to it). So every sentence of an answer must be
+# a stretch of the document, word for word. A sentence that isn't is swapped for
+# the document sentence it was based on, or dropped if there is none.
+
+CITATION = re.compile(r"\s*\[p\.\s*(\d+)\]")
+# Words a model puts around a quote that add nothing of their own.
+FRAMING = re.compile(
+    r"^\s*(?:(?:and|but|also|however|so|furthermore|in addition|additionally)\b,?\s*)?"
+    r"(?:(?:the )?(?:document|act|text|passage|agreement|contract|cv|policy|it) "
+    r"(?:says|states|provides|explains|notes)(?: that)?,?\s*|according to (?:the )?\w+,\s*)?", re.I)
+# Clause numbers at the start of a line ("1", "1.4", "(a)") are left off a quote.
+NUMBERING = re.compile(r"^\s*(?:\(?\d+(?:\.\d+)*\)?|\([a-z]{1,3}\))\s+")
+# How much of a reworded sentence's meaning a document sentence must share to
+# stand in for it.
+MIN_SHARED = 2 / 3
+
+
+def tokens(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9£]+", text.lower())
+
+
+def contains(haystack: list[str], needle: list[str]) -> bool:
+    """Whether the words of needle appear in haystack, in order and side by side."""
+    n = len(needle)
+    return n > 0 and any(haystack[i:i + n] == needle for i in range(len(haystack) - n + 1))
+
+
+def document_sentences(text: str) -> list[str]:
+    return [NUMBERING.sub("", s).strip() for s in re.split(r"(?<=[.!?])\s+|\n", text)
+            if len(tokens(s)) > 2]
+
+
+def stem(word: str) -> str:
+    """A rough word root, so "giving"/"give" and "written"/"writing" match."""
+    word = re.sub(r"(ing|ed|en|es|s|e)$", "", word) if len(word) > 4 else word
+    return re.sub(r"(.)\1$", r"\1", word)
+
+
+def closest_sentence(meaning: set[str], pages: list[tuple[int, str]]) -> tuple[str, int] | None:
+    """The document sentence, and its page, that carries most of a reworded
+    sentence's meaning words, if one carries enough of them."""
+    best, best_page, best_shared = None, 0, set()
+    for page, text in pages:
+        for candidate in document_sentences(text):
+            shared = meaning & {stem(w) for w in words(candidate)}
+            if len(shared) > len(best_shared):
+                best, best_page, best_shared = candidate, page, shared
+    if best and len(best_shared) >= max(MIN_SHARED * len(meaning), min(3, len(meaning))):
+        return best.rstrip(".;:, "), best_page
+    return None
+
+
+def keep_to_document(answer: str, pages: list[str], near: list[int]) -> str | None:
+    """The answer with every sentence in the document's own words.
+
+    pages is the whole document, near the pages the answer was written from.
+    A sentence that is word for word in the document stays (and its citation
+    moves to the page it is really on). Any other sentence is replaced by the
+    document sentence that shares most of its meaning, or dropped when none
+    does. A Yes or No at the start stays. Returns None when nothing is left."""
+    lead = ""
+    m = YES_NO_LEAD.match(answer)
+    if m:
+        lead, answer = m.group(1).capitalize(), answer[m.end():]
+    page_tokens = [tokens(p) for p in pages]
+    kept: list[tuple[str, int | None]] = []  # (text, page)
+
+    def add(text: str, page: int | None) -> None:
+        new = tokens(text)
+        for i, (old, _) in enumerate(kept):
+            if contains(tokens(old), new):
+                return  # already said
+            if contains(new, tokens(old)):
+                kept[i] = (text, page)  # the fuller sentence takes its place
+                return
+        kept.append((text, page))
+
+    for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z])", answer.strip()):
+        cited = [int(n) for n in CITATION.findall(sentence) if 1 <= int(n) <= len(pages)]
+        body = FRAMING.sub("", CITATION.sub("", sentence)).strip().rstrip(".;:, ")
+        said = tokens(body)
+        if not said:
+            if cited and not kept and lead:
+                kept.append(("", cited[0]))  # a bare "Yes [p. 2]."
+            continue
+        order = list(dict.fromkeys(cited + near + list(range(1, len(pages) + 1))))
+        page = next((p for p in order if contains(page_tokens[p - 1], said)), None)
+        if page:
+            add(body, page)
+            continue
+        meaning = {stem(w) for w in words(body) - QUESTION_WORDS}
+        if not meaning:
+            continue
+        # The cited page first; the other pages it was written from if the
+        # model cited the wrong one.
+        for group in (cited, [p for p in near if p not in cited]):
+            found = closest_sentence(meaning, [(p, pages[p - 1]) for p in dict.fromkeys(group)])
+            if found:
+                add(*found)
+                break
+
+    if not kept:
+        if not lead:
+            return None
+        first = next((int(n) for n in CITATION.findall(answer) if 1 <= int(n) <= len(pages)), None)
+        return f"{lead} [p. {first}]." if first else lead + "."
+    parts = [lead + "."] if lead else []
+    for text, page in kept:
+        if text:
+            cite = f" [p. {page}]" if page else ""
+            parts.append(text[0].upper() + text[1:] + cite + ".")
+        elif page:
+            parts[-1] = f"{lead} [p. {page}]."
+    return " ".join(parts)
 
 
 def check_unfinished_yes(question: str, answer: str, sources: list[dict]) -> str:
@@ -499,6 +621,11 @@ def ask(body: Question, user=Depends(auth.current_user)):
     auth.count_question(user["id"])
 
     answer, found = tidy_answer(answer, len(doc.pages))
+    if found:
+        # Only the document's own words: reworded sentences are swapped for the
+        # sentence they came from, and an answer with nothing left is not found.
+        answer = keep_to_document(answer, doc.pages, [c.page for c in passages]) or NOT_FOUND
+        found = answer != NOT_FOUND
     pages = cited_pages(answer) if found else []
     if found and not pages:
         # The model forgot to cite: point at the page whose sentence best matches.
