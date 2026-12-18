@@ -1,5 +1,5 @@
 # Asks the demo questions about the Human Rights Act 1998 with the real models
-# (llama3.1:8b, as on RunPod) and checks the answers. Slow on CPU, so it runs only
+# (llama3.1:8b, as on RunPod; PDF in tests/model) and checks the answers. Slow on CPU, so it runs only
 # when the answer code changes.
 name: Real model check
 on:
@@ -27,9 +27,7 @@ jobs:
           for m in nomic-embed-text llama3.1:8b; do
             curl -sf http://localhost:11434/api/pull -d "{\"model\": \"$m\", \"stream\": false}"; echo
           done
-      - name: Download the Human Rights Act 1998
-        run: curl -sfL -o hra.pdf https://www.legislation.gov.uk/ukpga/1998/42/data.pdf
       - name: Ask the demo questions
         run: |
           set -o pipefail
-          PYTHONPATH=. python scripts/model_check.py hra.pdf tests/model/questions.json | tee -a "$GITHUB_STEP_SUMMARY"
+          PYTHONPATH=. python scripts/model_check.py tests/model/human-rights-act-1998.pdf tests/model/questions.json | tee -a "$GITHUB_STEP_SUMMARY"
