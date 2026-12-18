@@ -68,6 +68,7 @@
     padding: 10px 14px; border-radius: 0 8px 8px 0; margin-bottom: 10px; font-size: 15px;
   }
   .source b { display: block; font-size: 13px; color: #6d5321; margin-bottom: 2px; }
+  mark.hl { background: #fbe7a1; color: inherit; border-radius: 3px; padding: 0 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
   .error { color: #9b2c1f; }
   .feedback { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px; }
   .feedback .row { gap: 8px; }
@@ -323,13 +324,24 @@ function newCard(question, documentName) {
   return card;
 }
 
+// Highlights the words that answer the question (the part of the document
+// sentence the model quoted), in the answer and in its quote, once each.
+function highlight(html, part) {
+  if (!part) return html;
+  const escaped = escapeHtml(part);
+  const at = html.toLowerCase().indexOf(escaped.toLowerCase());
+  if (at < 0) return html;
+  return html.slice(0, at) + '<mark class="hl">' + html.slice(at, at + escaped.length) + "</mark>" + html.slice(at + escaped.length);
+}
+
 function fillCard(card, data) {
   // Show list items the model writes as "* item" or "- item" as bullets.
   const answer = data.answer.replace(/^\s*[*-]\s+/gm, "• ").replace(/\s+[*]\s+(?=[A-Z])/g, "\n• ");
-  card.querySelector(".answer").innerHTML = escapeHtml(answer).replace(/\[p\.\s*(\d+)\]/g, '<span class="cite">p. $1</span>');
+  const marked = data.sources.reduce((html, s) => highlight(html, s.highlight), escapeHtml(answer));
+  card.querySelector(".answer").innerHTML = marked.replace(/\[p\.\s*(\d+)\]/g, '<span class="cite">p. $1</span>');
   if (data.sources.length) {
     card.querySelector(".sources").innerHTML = '<div class="sources-title">From the document</div>' + data.sources
-      .map((s) => `<div class="source"><b>Page ${s.page}</b>“${escapeHtml(s.text)}”</div>`)
+      .map((s) => `<div class="source"><b>Page ${s.page}</b>“${highlight(escapeHtml(s.text), s.highlight)}”</div>`)
       .join("");
   }
   setUpFeedback(card.querySelector(".feedback"), data.answer_id, data.vote, data.reason);

@@ -31,7 +31,10 @@ def test_reworded_sentence_becomes_the_documents_own():
     rebuilt, sources = app.keep_to_document(text, ["Contents", ARTICLE_6], [2], FAIR_TRIAL)
     assert rebuilt == FULL_6_1 + " [p. 2]."
     # The quote shown is the sentence the answer uses.
-    assert sources == [{"page": 2, "text": FULL_6_1 + "."}]
+    # The words the model quoted are marked, so the app can highlight them.
+    assert sources == [{"page": 2, "text": FULL_6_1 + ".", "highlight":
+                        "everyone is entitled to a fair and public hearing within a reasonable time by an independent "
+                        "and impartial tribunal established by law"}]
 
 
 def test_part_of_a_sentence_becomes_the_whole_sentence_and_answers_stay_short():
@@ -103,3 +106,9 @@ def test_answers_use_only_the_documents_words(client, monkeypatch):
     monkeypatch.setattr(app, "generate_answer", lambda q, p: "Residents get free gym membership downtown [p. 2].")
     data = client.post("/api/ask", json={"question": "Is there a gym?"}).json()
     assert data["answer"] == app.NOT_FOUND and data["sources"] == []
+
+
+def test_highlight_is_the_documents_own_spelling():
+    assert app.quoted_part("The Tenant pays a deposit of £1,325, which is protected.", ["deposit", "of", "£1", "325"]) \
+        == "deposit of £1,325"
+    assert app.quoted_part("Everyone shall be free.", ["one", "shall"]) == ""  # whole words only

@@ -399,6 +399,14 @@ def document_sentences(text: str) -> list[str]:
     return [s for s in sentences if len(tokens(s)) > 2]
 
 
+def quoted_part(sentence: str, said: list[str]) -> str:
+    """The stretch of a document sentence that the model quoted, exactly as the
+    document writes it, so the app can highlight it."""
+    words_apart = r"[^a-z0-9£]+".join(re.escape(w) for w in said)
+    m = re.search(rf"(?<![a-z0-9£]){words_apart}(?![a-z0-9£])", sentence, re.I)
+    return m.group(0) if m else ""
+
+
 def keep_to_document(answer: str, pages: list[str], near: list[int],
                      question: str = "") -> tuple[str, list[dict]] | None:
     """The answer rebuilt from the document's own sentences, and those sentences.
@@ -443,6 +451,7 @@ def keep_to_document(answer: str, pages: list[str], near: list[int],
         return best
 
     kept: list[tuple[str, int]] = []  # (document sentence, page)
+    highlights: dict[tuple[str, int], str] = {}  # the part of a sentence the model quoted
     fallback = None
     bare_page = None
     for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z])", answer.strip()):
@@ -456,6 +465,8 @@ def keep_to_document(answer: str, pages: list[str], near: list[int],
         everywhere = list(dict.fromkeys(cited + near + list(sentences)))
         # Quoted word for word: the whole document sentence it is part of.
         match = next(((s, p) for p in everywhere for s in sentences[p] if contains(tokens(s), said)), None)
+        if match and len(said) < len(tokens(match[0])):
+            highlights.setdefault(match, quoted_part(match[0], said))
         if match is None:
             important = meaning(body)
             if not important:
@@ -482,7 +493,13 @@ def keep_to_document(answer: str, pages: list[str], near: list[int],
             used.append(item)
     parts = [lead + "."] if lead else []
     parts += [s[0].upper() + s[1:] + f" [p. {p}]." for s, p in used]
-    return " ".join(parts), [{"page": p, "text": s + "."} for s, p in used]
+    sources = []
+    for s, p in used:
+        source = {"page": p, "text": s + "."}
+        if highlights.get((s, p)):
+            source["highlight"] = highlights[(s, p)]
+        sources.append(source)
+    return " ".join(parts), sources
 
 
 def check_unfinished_yes(question: str, answer: str, sources: list[dict]) -> str:
