@@ -124,34 +124,38 @@
     <div class="step">2 · Ask a question</div>
     <form class="ask" id="ask">
       <input id="q" placeholder="e.g. How much notice do I need to give to move out?" autocomplete="off" disabled>
-      <button id="ask-btn" disabled>Ask</button>
+      <button id="ask-btn" type="submit" disabled>Ask</button>
     </form>
   </section>
 
-  <section class="card hidden" id="result">
-    <p class="question" id="asked"></p>
-    <p class="answer" id="answer"></p>
-    <div id="sources"></div>
-    <div class="feedback hidden" id="feedback">
+  <div id="history" aria-live="polite"></div>
+  </div>
+
+  <footer>Runs on a local model with Ollama. No outside AI service sees your documents.</footer>
+</main>
+
+<template id="result-tpl">
+  <section class="card result">
+    <p class="question"></p>
+    <p class="answer"></p>
+    <div class="sources"></div>
+    <div class="feedback hidden">
       <div class="row">
         <span class="muted">Was this answer right?</span>
         <button class="secondary" type="button" data-vote="up" aria-label="Yes, it was right">👍 Yes</button>
         <button class="secondary" type="button" data-vote="down" aria-label="No, it was wrong">👎 No</button>
       </div>
-      <div class="row hidden" id="reasons" style="margin-top: 10px">
+      <div class="row reasons hidden" style="margin-top: 10px">
         <span class="muted">What went wrong?</span>
         <button class="secondary" type="button" data-reason="wrong">Wrong answer</button>
         <button class="secondary" type="button" data-reason="missed">It's in the document</button>
         <button class="secondary" type="button" data-reason="page">Wrong page</button>
         <button class="secondary" type="button" data-reason="incomplete">Incomplete</button>
       </div>
-      <p class="note" id="feedback-note">Your rating is saved with the question and answer to help improve answers. You can change it at any time.</p>
+      <p class="note">Your rating is saved with the question and answer to help improve answers. You can change it at any time.</p>
     </div>
   </section>
-  </div>
-
-  <footer>Runs on a local model with Ollama. No outside AI service sees your documents.</footer>
-</main>
+</template>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -277,6 +281,7 @@ async function loadDocument(request) {
   try {
     const info = await request();
     setStatus(`<span class="doc-name">${escapeHtml(info.name)}</span> · ${info.pages} pages ready`);
+    clearHistory();  // earlier answers were about the previous document
     $("q").disabled = $("ask-btn").disabled = false;
     $("q").focus();
   } catch (e) {
@@ -296,16 +301,28 @@ $("file").addEventListener("change", () => {
 
 $("sample").addEventListener("click", () => loadDocument(() => call("/api/sample", { method: "POST" })));
 
+// Each question gets its own card at the top of the history, newest first,
+// with its own answer, quotes and thumbs up/down. The box is cleared as soon
+// as a question is sent, so the next one can be typed straight away.
+let asking = false;
+
+function clearHistory() {
+  $("history").innerHTML = "";
+}
+
 $("ask").addEventListener("submit", async (event) => {
   event.preventDefault();
   const question = $("q").value.trim();
-  if (!question) return;
+  if (!question || asking) return;
+  asking = true;
   $("ask-btn").disabled = true;
-  $("result").classList.remove("hidden");
-  $("asked").textContent = question;
-  $("answer").textContent = "Thinking…";
-  $("sources").innerHTML = "";
-  showFeedback(null);
+  const card = $("result-tpl").content.firstElementChild.cloneNode(true);
+  const answerEl = card.querySelector(".answer");
+  card.querySelector(".question").textContent = question;
+  answerEl.textContent = "Thinking…";
+  $("history").prepend(card);
+  $("q").value = "";
+  $("q").focus();
   try {
     const data = await call("/api/ask", {
       method: "POST",
@@ -316,69 +333,71 @@ $("ask").addEventListener("submit", async (event) => {
     $("who").textContent = $("who").textContent.replace(/\d+ questions left/, `${questionsLeft} questions left`);
     // Show list items the model writes as "* item" or "- item" as bullets.
     const answer = data.answer.replace(/^\s*[*-]\s+/gm, "• ").replace(/\s+[*]\s+(?=[A-Z])/g, "\n• ");
-    $("answer").innerHTML = escapeHtml(answer).replace(/\[p\.\s*(\d+)\]/g, '<span class="cite">p. $1</span>');
+    answerEl.innerHTML = escapeHtml(answer).replace(/\[p\.\s*(\d+)\]/g, '<span class="cite">p. $1</span>');
     if (data.sources.length) {
-      $("sources").innerHTML = '<div class="sources-title">From the document</div>' + data.sources
+      card.querySelector(".sources").innerHTML = '<div class="sources-title">From the document</div>' + data.sources
         .map((s) => `<div class="source"><b>Page ${s.page}</b>“${escapeHtml(s.text)}”</div>`)
         .join("");
     }
-    showFeedback(data.answer_id);
+    setUpFeedback(card.querySelector(".feedback"), data.answer_id);
   } catch (e) {
-    $("answer").innerHTML = `<span class="error">${escapeHtml(e.message)}</span>`;
+    answerEl.innerHTML = `<span class="error">${escapeHtml(e.message)}</span>`;
+    // Give the question back so it can be sent again, unless a new one is
+    // already being typed.
+    if (!$("q").value) $("q").value = question;
   } finally {
+    asking = false;
     $("ask-btn").disabled = false;
+    $("q").focus();
   }
 });
+
 // Feedback: one vote per answer, which can be changed. A thumbs down is only
 // saved once a reason is picked.
-let answerId = null;
-let myVote = null;
-let myReason = null;
+function setUpFeedback(box, answerId) {
+  if (!answerId) return;
+  let myVote = null;
+  let myReason = null;
+  const note = box.querySelector(".note");
+  const reasons = box.querySelector(".reasons");
+  box.classList.remove("hidden");
 
-function showFeedback(id) {
-  answerId = id;
-  myVote = myReason = null;
-  $("feedback").classList.toggle("hidden", !id);
-  $("reasons").classList.add("hidden");
-  $("feedback-note").textContent = "Your rating is saved with the question and answer to help improve answers. You can change it at any time.";
-  paintFeedback();
+  const paint = () => {
+    box.querySelectorAll("[data-vote]").forEach((b) => b.classList.toggle("chosen", b.dataset.vote === myVote));
+    box.querySelectorAll("[data-reason]").forEach((b) => b.classList.toggle("chosen", b.dataset.reason === myReason));
+  };
+
+  const send = async () => {
+    try {
+      await call("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ answer_id: answerId, vote: myVote, reason: myReason }),
+      });
+      note.textContent = "Thanks, your feedback was saved.";
+    } catch (e) {
+      note.innerHTML = `<span class="error">${escapeHtml(e.message)}</span>`;
+    }
+  };
+
+  box.querySelectorAll("[data-vote]").forEach((button) => button.addEventListener("click", () => {
+    myVote = button.dataset.vote;
+    if (myVote === "up") myReason = null;
+    reasons.classList.toggle("hidden", myVote !== "down");
+    paint();
+    if (myVote === "down" && !myReason) {
+      note.textContent = "Pick what went wrong to save your rating.";
+      return;
+    }
+    send();
+  }));
+  box.querySelectorAll("[data-reason]").forEach((button) => button.addEventListener("click", () => {
+    myReason = button.dataset.reason;
+    myVote = "down";
+    paint();
+    send();
+  }));
 }
-
-function paintFeedback() {
-  document.querySelectorAll("#feedback [data-vote]").forEach((b) => b.classList.toggle("chosen", b.dataset.vote === myVote));
-  document.querySelectorAll("#feedback [data-reason]").forEach((b) => b.classList.toggle("chosen", b.dataset.reason === myReason));
-}
-
-async function sendFeedback() {
-  try {
-    await call("/api/feedback", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ answer_id: answerId, vote: myVote, reason: myReason }),
-    });
-    $("feedback-note").textContent = "Thanks, your feedback was saved.";
-  } catch (e) {
-    $("feedback-note").innerHTML = `<span class="error">${escapeHtml(e.message)}</span>`;
-  }
-}
-
-document.querySelectorAll("#feedback [data-vote]").forEach((button) => button.addEventListener("click", () => {
-  myVote = button.dataset.vote;
-  if (myVote === "up") myReason = null;
-  $("reasons").classList.toggle("hidden", myVote !== "down");
-  paintFeedback();
-  if (myVote === "down" && !myReason) {
-    $("feedback-note").textContent = "Pick what went wrong to save your rating.";
-    return;
-  }
-  sendFeedback();
-}));
-document.querySelectorAll("#feedback [data-reason]").forEach((button) => button.addEventListener("click", () => {
-  myReason = button.dataset.reason;
-  myVote = "down";
-  paintFeedback();
-  sendFeedback();
-}));
 
 refreshUser();
 </script>

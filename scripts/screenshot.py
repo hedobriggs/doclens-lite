@@ -52,12 +52,12 @@ def main() -> None:
         page.click("#ask-btn")
         frame(1000)
         page.wait_for_function(
-            "() => !['', 'Thinking…'].includes(document.querySelector('#answer').textContent)",
+            "() => !['', 'Thinking…'].includes(document.querySelector('#history .answer').textContent)",
             timeout=600_000,
         )
         page.wait_for_timeout(300)
         frame(6000)
-        answer = page.inner_text("#answer")
+        answer = page.inner_text("#history .answer")
         print("Answer:", answer)
         if "could not find" in answer.lower() or "p." not in answer:
             sys.exit("The answer has no page citation, so no screenshot was saved.")
