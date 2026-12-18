@@ -1,0 +1,8 @@
+[
+  {"question": "What does the act say about the right to a fair trial?",
+   "expect": ["everyone is entitled to a fair and public hearing", "In the determination of his civil rights"], "page": 25},
+  {"question": "How long do you have to bring a claim against a public authority?",
+   "expect": ["one year"], "page": 6},
+  {"question": "Does the Act set a fine for breaching human rights?",
+   "expect": [], "page": null}
+]

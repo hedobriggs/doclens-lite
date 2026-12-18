@@ -1,0 +1,33 @@
+# Asks the demo questions about the Human Rights Act 1998 with the real models
+# (llama3.1:8b, as on RunPod) and checks the answers. Slow on CPU, so it runs only
+# when the answer code changes.
+name: Real model check
+on:
+  push:
+    paths: ["app.py", "scripts/model_check.py", "tests/model/**", ".github/workflows/model-check.yml"]
+  workflow_dispatch:
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      ollama:
+        image: ollama/ollama
+        ports: ["11434:11434"]
+    env:
+      CHAT_MODEL: llama3.1:8b
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt
+      - name: Pull the models
+        run: |
+          for m in nomic-embed-text llama3.1:8b; do
+            curl -sf http://localhost:11434/api/pull -d "{\"model\": \"$m\", \"stream\": false}"; echo
+          done
+      - name: Download the Human Rights Act 1998
+        run: curl -sfL -o hra.pdf https://www.legislation.gov.uk/ukpga/1998/42/data.pdf
+      - name: Ask the demo questions
+        run: python scripts/model_check.py hra.pdf tests/model/questions.json | tee -a "$GITHUB_STEP_SUMMARY"

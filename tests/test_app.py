@@ -377,7 +377,9 @@ def test_review_wrong_answers(client, monkeypatch):
 
     assert app.feedback.approved() == [{"document": "tenancy-agreement.pdf", "type": "review",
                                         "q": "How much notice?", "expected": "Two months",
-                                        "wrong_answer": "One month [p. 3].", "page": 3}]
+                                        "wrong_answer": "After the fixed term ends, the Tenant may leave by giving at least one "
+                                                        "month's written notice, ending on the last day of a rental period [p. 3].",
+                                        "page": 3}]
     # A new thumbs-down on a reviewed answer puts it back in the list.
     client.post("/api/feedback", json={"answer_id": ids[1], "vote": "down", "reason": "missed"})
     assert app.feedback.to_review_count() == 1
