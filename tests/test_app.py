@@ -442,3 +442,20 @@ def test_review_list_shows_the_check(client, monkeypatch):
     client.post("/api/feedback", json={"answer_id": answer_id, "vote": "down", "reason": "wrong"})
     item = client.get("/api/review").json()["answers"][0]
     assert item["quote_supports"] is True, item["quotes"]
+
+
+def test_history_lists_own_answers_newest_first_with_votes(client, monkeypatch):
+    monkeypatch.setattr(app, "generate_answer", lambda q, p: "Two months' notice [p. 1].")
+    client.post("/api/sample")
+    first = client.post("/api/ask", json={"question": "How much notice?"}).json()
+    client.post("/api/ask", json={"question": "Can I keep a cat?"})
+    client.post("/api/feedback", json={"answer_id": first["answer_id"], "vote": "down", "reason": "wrong"})
+    answers = client.get("/api/history").json()["answers"]
+    assert [a["question"] for a in answers] == ["Can I keep a cat?", "How much notice?"]
+    assert answers[1]["document"] == "tenancy-agreement.pdf"
+    assert (answers[1]["vote"], answers[1]["reason"]) == ("down", "wrong")
+    assert answers[1]["sources"] == first["sources"]
+
+    client.post("/api/logout")
+    client.post("/api/signup", json={"email": "other@example.org", "password": "password123"})
+    assert client.get("/api/history").json()["answers"] == []

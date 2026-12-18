@@ -660,6 +660,13 @@ def ask(body: Question, user=Depends(auth.current_user)):
     }
 
 
+@app.get("/api/history")
+def history(user=Depends(auth.current_user)):
+    """Earlier questions and answers, so they stay on the page after a reload,
+    a restart or a new upload."""
+    return {"answers": feedback.history(user["id"])}
+
+
 @app.post("/api/feedback")
 def give_feedback(body: Vote, user=Depends(auth.current_user)):
     if body.vote not in feedback.VOTES:

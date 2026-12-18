@@ -85,6 +85,25 @@ def vote(user_id: int, answer_id: int, value: str, reason: str | None, expected:
         return cursor.rowcount == 1
 
 
+def history(user_id: int, limit: int = 100) -> list[dict]:
+    """The user's own past answers, newest first, as the page shows them."""
+    with auth.db() as conn:
+        rows = conn.execute(
+            """SELECT id, document, question, answer, sources, vote, reason FROM answers
+               WHERE user_id = ? ORDER BY id DESC LIMIT ?""",
+            (user_id, limit),
+        ).fetchall()
+    return [{
+        "answer_id": row["id"],
+        "document": row["document"],
+        "question": row["question"],
+        "answer": row["answer"],
+        "sources": json.loads(row["sources"]),
+        "vote": row["vote"],
+        "reason": row["reason"],
+    } for row in rows]
+
+
 def counts(tests: bool = False) -> dict:
     """Totals for the dashboard: votes, and thumbs-down reasons.
 
