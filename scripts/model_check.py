@@ -4,7 +4,7 @@ and checks each answer, printing what the model wrote and what the app shows.
     python scripts/model_check.py document.pdf tests/model/questions.json
 
 Each question lists phrases the answer must contain and the page it must cite
-(page null: the answer must not claim the document says something).
+(page null: the answer must be not found or a No).
 Exits 1 if any answer misses."""
 
 import json
@@ -25,7 +25,7 @@ def main(pdf_path: str, questions_path: str) -> int:
         raw = app.generate_answer(question, passages)
         answer, found, cited, sources = app.finish_answer(question, raw, doc, passages)
         if case["page"] is None:
-            ok = not found or not sources
+            ok = not found or answer.startswith("No")
         else:
             ok = (case["page"] in cited and all(p.lower() in answer.lower() for p in case["expect"])
                   and all(s["text"].rstrip(".") in answer for s in sources))
