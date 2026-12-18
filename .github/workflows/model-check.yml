@@ -30,4 +30,6 @@ jobs:
       - name: Download the Human Rights Act 1998
         run: curl -sfL -o hra.pdf https://www.legislation.gov.uk/ukpga/1998/42/data.pdf
       - name: Ask the demo questions
-        run: python scripts/model_check.py hra.pdf tests/model/questions.json | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          set -o pipefail
+          PYTHONPATH=. python scripts/model_check.py hra.pdf tests/model/questions.json | tee -a "$GITHUB_STEP_SUMMARY"
