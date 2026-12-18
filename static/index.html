@@ -51,11 +51,12 @@
   .muted { color: var(--ink-soft); font-size: 15px; }
   form.ask { display: flex; gap: 10px; }
   form.ask input {
-    flex: 1; font: inherit; font-size: 18px; padding: 12px 14px;
+    flex: 1; min-width: 0; font: inherit; font-size: 18px; padding: 12px 14px;
     border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink);
   }
   form.ask input:focus { outline: 2px solid var(--brass); border-color: var(--brass); }
-  .question { font-size: 15px; color: var(--ink-soft); margin: 0 0 6px; }
+  .question { font-size: 16px; font-weight: 600; color: var(--ink); margin: 0 0 6px; }
+  .question .doc { font-size: 13px; font-weight: 400; color: var(--ink-soft); }
   .answer { font-size: 22px; line-height: 1.45; margin: 0 0 14px; white-space: pre-line; }
   .cite {
     display: inline-block; font-size: 15px; font-weight: 600;
@@ -82,6 +83,12 @@
     font: inherit; padding: 11px 13px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink);
   }
   form.auth input:focus { outline: 2px solid var(--brass); border-color: var(--brass); }
+  #ask-card {
+    position: sticky; bottom: 0; z-index: 1; margin: 0 -12px; padding: 16px 20px 18px;
+    border-radius: 14px 14px 0 0; box-shadow: 0 -8px 24px rgba(20, 24, 29, .08);
+  }
+  #ask-card .step { margin-bottom: 8px; }
+  .result { scroll-margin-top: 16px; }
   footer { margin-top: 28px; font-size: 14px; color: var(--ink-soft); }
 </style>
 </head>
@@ -120,6 +127,9 @@
     <p class="muted hidden" id="status"></p>
   </section>
 
+
+  <div id="history" aria-live="polite"></div>
+
   <section class="card" id="ask-card">
     <div class="step">2 · Ask a question</div>
     <form class="ask" id="ask">
@@ -127,8 +137,6 @@
       <button id="ask-btn" type="submit" disabled>Ask</button>
     </form>
   </section>
-
-  <div id="history" aria-live="polite"></div>
   </div>
 
   <footer>Runs on a local model with Ollama. No outside AI service sees your documents.</footer>
@@ -136,7 +144,7 @@
 
 <template id="result-tpl">
   <section class="card result">
-    <p class="question"></p>
+    <p class="question"><span class="text"></span> <span class="doc"></span></p>
     <p class="answer"></p>
     <div class="sources"></div>
     <div class="feedback hidden">
@@ -182,6 +190,7 @@ function showUser(me) {
   $("userbar").classList.remove("hidden");
   $("review-link").classList.toggle("hidden", !me.admin);
   $("workspace").classList.remove("hidden");
+  loadHistory();
   if (me.document) {
     setStatus(`<span class="doc-name">${escapeHtml(me.document)}</span> · ready`);
     $("q").disabled = $("ask-btn").disabled = false;
@@ -281,7 +290,6 @@ async function loadDocument(request) {
   try {
     const info = await request();
     setStatus(`<span class="doc-name">${escapeHtml(info.name)}</span> · ${info.pages} pages ready`);
-    clearHistory();  // earlier answers were about the previous document
     $("q").disabled = $("ask-btn").disabled = false;
     $("q").focus();
   } catch (e) {
@@ -301,13 +309,46 @@ $("file").addEventListener("change", () => {
 
 $("sample").addEventListener("click", () => loadDocument(() => call("/api/sample", { method: "POST" })));
 
-// Each question gets its own card at the top of the history, newest first,
-// with its own answer, quotes and thumbs up/down. The box is cleared as soon
-// as a question is sent, so the next one can be typed straight away.
+// Each question gets its own card, in the order asked, like a chat, with the
+// question box pinned under them. Each card has its own answer, quotes and
+// thumbs up/down. Earlier answers come from the
+// server, so they stay after a reload, a restart or a new upload. The box is
+// cleared as soon as a question is sent, so the next one can be typed at once.
 let asking = false;
 
-function clearHistory() {
-  $("history").innerHTML = "";
+function newCard(question, documentName) {
+  const card = $("result-tpl").content.firstElementChild.cloneNode(true);
+  card.querySelector(".question .text").textContent = question;
+  card.querySelector(".question .doc").textContent = documentName ? `· ${documentName}` : "";
+  return card;
+}
+
+function fillCard(card, data) {
+  // Show list items the model writes as "* item" or "- item" as bullets.
+  const answer = data.answer.replace(/^\s*[*-]\s+/gm, "• ").replace(/\s+[*]\s+(?=[A-Z])/g, "\n• ");
+  card.querySelector(".answer").innerHTML = escapeHtml(answer).replace(/\[p\.\s*(\d+)\]/g, '<span class="cite">p. $1</span>');
+  if (data.sources.length) {
+    card.querySelector(".sources").innerHTML = '<div class="sources-title">From the document</div>' + data.sources
+      .map((s) => `<div class="source"><b>Page ${s.page}</b>“${escapeHtml(s.text)}”</div>`)
+      .join("");
+  }
+  setUpFeedback(card.querySelector(".feedback"), data.answer_id, data.vote, data.reason);
+}
+
+async function loadHistory() {
+  try {
+    const { answers } = await call("/api/history");
+    // Oldest first, above any card added while this was loading.
+    $("history").prepend(...answers.reverse().map((item) => {
+      const card = newCard(item.question, item.document);
+      fillCard(card, item);
+      return card;
+    }));
+    // Carry on where the conversation left off.
+    if (answers.length && !asking) $("history").lastElementChild.scrollIntoView({ block: "start" });
+  } catch {
+    // The history is a convenience: asking still works without it.
+  }
 }
 
 $("ask").addEventListener("submit", async (event) => {
@@ -316,11 +357,12 @@ $("ask").addEventListener("submit", async (event) => {
   if (!question || asking) return;
   asking = true;
   $("ask-btn").disabled = true;
-  const card = $("result-tpl").content.firstElementChild.cloneNode(true);
+  const documentName = $("status").querySelector(".doc-name")?.textContent;
+  const card = newCard(question, documentName);
   const answerEl = card.querySelector(".answer");
-  card.querySelector(".question").textContent = question;
   answerEl.textContent = "Thinking…";
-  $("history").prepend(card);
+  $("history").append(card);
+  card.scrollIntoView({ behavior: "smooth", block: "start" });
   $("q").value = "";
   $("q").focus();
   try {
@@ -331,15 +373,7 @@ $("ask").addEventListener("submit", async (event) => {
     });
     questionsLeft = data.questions_left;
     $("who").textContent = $("who").textContent.replace(/\d+ questions left/, `${questionsLeft} questions left`);
-    // Show list items the model writes as "* item" or "- item" as bullets.
-    const answer = data.answer.replace(/^\s*[*-]\s+/gm, "• ").replace(/\s+[*]\s+(?=[A-Z])/g, "\n• ");
-    answerEl.innerHTML = escapeHtml(answer).replace(/\[p\.\s*(\d+)\]/g, '<span class="cite">p. $1</span>');
-    if (data.sources.length) {
-      card.querySelector(".sources").innerHTML = '<div class="sources-title">From the document</div>' + data.sources
-        .map((s) => `<div class="source"><b>Page ${s.page}</b>“${escapeHtml(s.text)}”</div>`)
-        .join("");
-    }
-    setUpFeedback(card.querySelector(".feedback"), data.answer_id);
+    fillCard(card, data);
   } catch (e) {
     answerEl.innerHTML = `<span class="error">${escapeHtml(e.message)}</span>`;
     // Give the question back so it can be sent again, unless a new one is
@@ -354,13 +388,15 @@ $("ask").addEventListener("submit", async (event) => {
 
 // Feedback: one vote per answer, which can be changed. A thumbs down is only
 // saved once a reason is picked.
-function setUpFeedback(box, answerId) {
+function setUpFeedback(box, answerId, vote = null, reason = null) {
   if (!answerId) return;
-  let myVote = null;
-  let myReason = null;
+  let myVote = vote;
+  let myReason = reason;
   const note = box.querySelector(".note");
   const reasons = box.querySelector(".reasons");
   box.classList.remove("hidden");
+  reasons.classList.toggle("hidden", myVote !== "down");
+  if (myVote) note.textContent = "Your rating was saved. You can change it at any time.";
 
   const paint = () => {
     box.querySelectorAll("[data-vote]").forEach((b) => b.classList.toggle("chosen", b.dataset.vote === myVote));
@@ -391,6 +427,7 @@ function setUpFeedback(box, answerId) {
     }
     send();
   }));
+  paint();
   box.querySelectorAll("[data-reason]").forEach((button) => button.addEventListener("click", () => {
     myReason = button.dataset.reason;
     myVote = "down";
