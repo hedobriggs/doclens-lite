@@ -13,6 +13,18 @@ A small, readable example of retrieval-augmented generation (RAG) that runs on y
 
 </details>
 
+## Architecture
+
+![DocLens Lite architecture: one RunPod GPU pod running the app, Ollama, Prometheus and Grafana, with the question flow, the monitoring and daily review loop, and the release flow](docs/architecture.png)
+
+Everything runs in one Docker container: the app, Ollama (with `nomic-embed-text` and Llama), Prometheus and Grafana. The numbered arrows show three flows:
+
+- **Answering a question (1 to 6):** upload a PDF, split it into passages, embed them, find the 4 closest to the question, and let Llama answer from only those. The app then shows the exact quote and page.
+- **Monitoring and daily review (7 to 11):** every answer can be rated Yes or No. Prometheus and Grafana track usage, answer time, errors and answers marked wrong, and at 09:00 each day any answers marked wrong are emailed to the admin to review.
+- **Shipping a fix (12 to 13):** a fix is pushed to GitHub, GitHub Actions tests it and builds a new image, and the pod is redeployed with it.
+
+A full walkthrough of the diagram is on Medium: *link coming soon*.
+
 ## Try it
 
 You need [Docker](https://docs.docker.com/get-docker/). Then:
