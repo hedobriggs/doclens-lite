@@ -13,6 +13,18 @@ A small, readable example of retrieval-augmented generation (RAG) that runs on y
 
 </details>
 
+## Architecture
+
+![DocLens Lite architecture: one RunPod GPU pod running the app, Ollama, Prometheus and Grafana, with the question flow, the monitoring and daily review loop, and the release flow](docs/architecture.png)
+
+Everything runs in one container on one GPU machine: the app, Ollama (which runs the AI models), Prometheus and Grafana. No paid AI service is used. Follow the numbered arrows:
+
+- **Blue, 1 to 6: answering a question.** The app cuts your PDF into short passages, finds the 4 that best match your question, and lets the AI answer using only those. You get the answer, the exact quote and the page.
+- **Orange, 7 to 11: finding mistakes.** Every answer has a "Was this right?" button. Grafana shows usage, speed, errors and wrong answers. Every morning at 9, any answers marked wrong are emailed to the admin to check.
+- **Green, 12 to 13: fixing them.** A fix is pushed to GitHub, tested automatically (including with the real AI model), and the new version goes live.
+
+A step-by-step walkthrough of the diagram is on Medium: *link coming soon*.
+
 ## Try it
 
 You need [Docker](https://docs.docker.com/get-docker/). Then:
